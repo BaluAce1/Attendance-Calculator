@@ -1,12 +1,20 @@
+import java.util.*;
 import java.text.DecimalFormat;
- import java.util.Scanner;
  class Calc {
  static Scanner dc = new Scanner(System.in);
- double prcnt = 0.00;
+  double prcnt = 0.00;
  private int total = 0;
  private int attended = 0;
  private int periods1 = 0;
  private boolean periods = true;
+ public Calc(){
+     this.total = 0;
+     this.attended = 0;
+     this.prcnt = 0.00;
+     this.periods1 = 0;
+     this.periods = true;
+
+ }
  void cal(int num1,int num2,boolean periods,int periods1) {
  this.total = num1;
  this.attended = num2;
@@ -26,7 +34,7 @@ import java.text.DecimalFormat;
  int priods = 0;
  int periods_left = 0;
 
- if(total != 0) { 
+ if(total != 0) {
  if(percent == 100) {
  System.out.println("You need to attend every day conducted ");
  return true;
@@ -76,10 +84,11 @@ import java.text.DecimalFormat;
  
  }
  public void Increment(int input ) {
+     try {
  
  double increment = 0;
  if(periods){
- increment = ((((double)attended + (input * periods1) ) ) / (total + (input * periods1)) ) * 100; 
+ increment = ((((double)attended + (input * periods1) ) ) / (total + (input * periods1)) ) * 100;
  
  
  } else {
@@ -103,14 +112,20 @@ import java.text.DecimalFormat;
     total += (periods1 * input);
     attended += (periods1 * input );
     prcnt = ((double)attended / total) * 100 ;
-    
-      
+   
+     
+ }
+ }
+ catch(InputMismatchException e ) {
+     System.out.println("Invalid Input : Non-Integer");
+     dc.next();
  }
  }
  public void Decrement(int input ) {
+     try {
  double Decrement = 0;
  if(periods){
- Decrement =( ((double)attended ) / (total + (input * periods1)) ) * 100; 
+ Decrement =( ((double)attended ) / (total + (input * periods1)) ) * 100;
  
  
  } else {
@@ -135,16 +150,21 @@ import java.text.DecimalFormat;
     prcnt = ((double)attended / total) * 100 ;
  }
  
- 
+ }
+ catch(InputMismatchException e )
+ {
+ System.out.println("Invalid Input : Non-Integer");
+ dc.next();
+ }
  }
  
  
  
  }
  public class Main {
- public static void main(String[] args) { 
+ public static void main(String[] args) {
  Scanner sc = new Scanner(System.in);
- int input = 1;
+ int input = 5;
  int edge_case = 1;
  Calc cal = new Calc();
  do {
@@ -154,9 +174,17 @@ import java.text.DecimalFormat;
  System.out.println("3.Days Predictor for Attendance");
  System.out.println("4.Attendance Increment and Reduction ");
  System.out.println("0.Exit");
+ try{
+     
  input = sc.nextInt();
+ }
+ catch(InputMismatchException e) {
+     System.out.println("Invalid Input : Non-Integer Input ");
+     sc.next();
+ }
  switch(input) {
  case 1:
+try {
  String name = "n";
  Boolean cond2 = true;
  System.out.println("Attendance Format");
@@ -171,7 +199,7 @@ import java.text.DecimalFormat;
  }
  if(cond == 1) {
  name = "Periods";
- cond2 = true; 
+ cond2 = true;
  
  
  }
@@ -180,7 +208,7 @@ import java.text.DecimalFormat;
  cond2 = false;
  
  
- } 
+ }
  System.out.println("Enter total " +name );
  int total = sc.nextInt();
  System.out.println("Enter Attended " + name);
@@ -189,24 +217,46 @@ import java.text.DecimalFormat;
  int periods = sc.nextInt();
  cal.cal(total,attended,cond2,periods);
  edge_case = 2;
+}
+catch(InputMismatchException e) {
+    System.out.println("Invalid Input : Non-Integer Input ");
+    sc.next();
+}
  break;
+
  case 2:
+     try {
  if(edge_case != 2) {
  System.out.println("Please Enter Attendance Input ");
  }
  else {
  cal.AttdCalc();
  }
+     }
+     catch(InputMismatchException e ) {
+         System.out.println("Invalid Input : Non-Integer ");
+         sc.next();
+     }
  break;
  case 3:
- System.out.println("Enter Attendance Requirement : ");
- int req = sc.nextInt();
-while(cal.custmAttd(req) == false) {
- System.out.println("Enter requirement properly ");
- req = sc.nextInt();
- }
+     try {
+     
+     
+    System.out.println("Enter Attendance Requirement : ");
+    int req = sc.nextInt();
+    while(cal.custmAttd(req) == false) {
+    System.out.println("Enter requirement properly ");
+    req = sc.nextInt();
+     }
+     }
+     catch(InputMismatchException e ) {
+         System.out.println("Invalid Input : Non-Integer ");
+         sc.next();
+         
+     }
  break;
  case 4:
+     try {
  System.out.println("Please Choose required option ");
  System.out.println("1.Reduction Calculator");
  System.out.println("2.Increment Calculator");
@@ -227,6 +277,11 @@ while(cal.custmAttd(req) == false) {
  days = sc.nextInt();
  cal.Increment(days);
  }
+     }
+     catch(InputMismatchException e) {
+         System.out.println("Invalid Input : Non-Integer Input ");
+         sc.next();
+     }
  
  break;
  case 0:
@@ -243,4 +298,4 @@ while(cal.custmAttd(req) == false) {
  Calc.dc.close();
  System.out.println("Exiting.....");
  }
- } 
+ }
