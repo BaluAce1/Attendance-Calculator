@@ -1,69 +1,94 @@
 import java.util.*;
-import java.text.DecimalFormat;
- class Calc {
- static Scanner dc = new Scanner(System.in);
-  double prcnt = 0.00;
- private int total = 0;
- private int attended = 0;
- private int periods1 = 0;
- private boolean periods = true;
- public Calc(){
-     this.total = 0;
-     this.attended = 0;
-     this.prcnt = 0.00;
-     this.periods1 = 0;
-     this.periods = true;
+import java.text.*;
+import java.math.RoundingMode;
+enum AttendanceFormat {
+    Periods,Days
+ }
+ class Tools {
+    public static String DecimalFormatter(double PercentageToBeFormatted){
+        DecimalFormat df = new DecimalFormat("#.##");
+        df.setRoundingMode(RoundingMode.HALF_UP);
+        return df.format(PercentageToBeFormatted);
+    }
+    
 
  }
- void cal(int num1,int num2,boolean periods,int periods1) {
- this.total = num1;
- this.attended = num2;
- this.periods = periods;
- this.periods1 = periods1;
- this.prcnt = ((double)num2 / num1) * 100 ;
+ class AttendanceCalculator {
+ Scanner dc = new Scanner(System.in);
+ private double Current_Attendance_Percentage;
+ private int TotalPeriods_Conducted;
+ private int Periods_Attended;
+ private int TotalPeriods_in_a_Day ;
+ private AttendanceFormat Current_Format;
+ public AttendanceCalculator(){
+     this.TotalPeriods_Conducted = 0;
+     this.Periods_Attended = 0;
+     this.Current_Attendance_Percentage = 0.00;
+     this.TotalPeriods_in_a_Day = 0;
+     this.Current_Format = AttendanceFormat.Periods;
+     
+ }
+ void InputTaker(int TotalInput,int AttendedInput,int FormatChoice,int Periods_in_a_Day) {
+ this.TotalPeriods_Conducted = TotalInput;
+ this.Periods_Attended = AttendedInput;
+ if(FormatChoice == 1) {
+    this.Current_Format = AttendanceFormat.Periods;
+ }
+ else {
+    this.Current_Format = AttendanceFormat.Days;
+ }
+ this.TotalPeriods_in_a_Day = Periods_in_a_Day;
+ this.Current_Attendance_Percentage = ((double)AttendedInput / TotalInput) * 100;
  }
  public void AttdCalc() {
- DecimalFormat df = new DecimalFormat("#.00");
- String prcnt_str = df.format(prcnt);
- System.out.println("Your Attendance is " + prcnt_str + " % ");
+ System.out.println("Your Attendance is " + Tools.DecimalFormatter(Current_Attendance_Percentage) + " % ");
  
  
  }
- public boolean custmAttd(int percent) {
- int days = 0;
- int priods = 0;
- int periods_left = 0;
+ public void RequiredPeriodsDisplayer(int RequiredDays,int RequiredPeriods){
+    if(RequiredDays == 0) {
+ System.out.println("You have to attend "+ (RequiredPeriods % TotalPeriods_in_a_Day) + " Periods");   
+ }
+ else if((RequiredPeriods % TotalPeriods_in_a_Day) == 0){
+    System.out.println("You have to attend " + RequiredDays +" Days");
+ }else {
 
- if(total != 0) {
- if(percent == 100) {
+ System.out.println("You have to attend " + (RequiredDays) + " Days and " + (RequiredPeriods % TotalPeriods_in_a_Day) + " periods");
+ }
+
+ }
+ public boolean custmAttd(int RequiredPercentage) {
+ int RequiredDays = 0;
+ int RequiredPeriods = 0;
+
+ if(TotalPeriods_Conducted != 0) {
+ if(RequiredPercentage == 100) {
  System.out.println("You need to attend every day conducted ");
  return true;
  }
- else if(percent > 100 || percent <0) {
+ else if(RequiredPercentage > 100 || RequiredPercentage <0) {
  System.out.println("Invalid Input ");
  return false;
  }
  else {
- if(periods == true ){
- if(percent < prcnt ) {
- System.out.println("You already exceed the " + prcnt + " attendance requirement having " + percent + " %");
+ if(Current_Format == AttendanceFormat.Periods ){
+ if(RequiredPercentage < Current_Attendance_Percentage ) {
+ System.out.println("You already exceed the " + RequiredPercentage + " attendance requirement having " + Tools.DecimalFormatter(Current_Attendance_Percentage) + " %");
  }
  else {
- priods = ((percent * total) - (100 * attended)) / (100 - percent);
- days = priods / periods1;
- periods_left = priods % periods1;
- System.out.println("You have to attend " + days + "days and " + periods_left + " periods");
- }
- }
- else {
- if(percent < prcnt ) {
- System.out.println("You already exceed the " + prcnt + " attendance requirement having " + percent + " %");
+ RequiredPeriods = ((RequiredPercentage *TotalPeriods_Conducted ) - (100 * Periods_Attended)) / (100 - RequiredPercentage);
+ RequiredDays = RequiredPeriods / TotalPeriods_in_a_Day;
+ RequiredPeriodsDisplayer(RequiredDays, RequiredPeriods); 
+}
  }
  else {
- priods = ((percent * (total * periods1)) - (100 * (attended * periods1))) / (100 - percent);
- days = priods / periods1;
- periods_left = priods % periods1;
- System.out.println("You have to attend " + days + " days and " + periods_left + " periods");
+ if(RequiredPercentage < Current_Attendance_Percentage ) {
+ System.out.println("You already exceed the " + RequiredPercentage + " attendance requirement having " + Tools.DecimalFormatter(Current_Attendance_Percentage) + " %");
+ }
+ else {
+ RequiredPeriods = ((RequiredPercentage * (TotalPeriods_Conducted * TotalPeriods_in_a_Day)) - (100 * (Periods_Attended * TotalPeriods_in_a_Day))) / (100 - RequiredPercentage);
+ RequiredDays = RequiredPeriods / TotalPeriods_in_a_Day;
+ RequiredPeriodsDisplayer(RequiredDays, RequiredPeriods);
  }
  }
  }
@@ -87,18 +112,15 @@ import java.text.DecimalFormat;
      try {
  
  double increment = 0;
- if(periods){
- increment = ((((double)attended + (input * periods1) ) ) / (total + (input * periods1)) ) * 100;
+ if(Current_Format == AttendanceFormat.Periods){
+ increment = ((((double)Periods_Attended + (input * TotalPeriods_in_a_Day) ) ) / (TotalPeriods_Conducted + (input * TotalPeriods_in_a_Day)) ) * 100;
  
  
  } else {
- increment = (( ((double)attended * periods1) + (input * periods1) ) / ((total * periods1) + (input * periods1) )) * 100;
+ increment = (( ((double)Periods_Attended * TotalPeriods_in_a_Day) + (input * TotalPeriods_in_a_Day) ) / ((TotalPeriods_Conducted * TotalPeriods_in_a_Day) + (input * TotalPeriods_in_a_Day) )) * 100;
  }
- DecimalFormat cf = new DecimalFormat("#.00");
- String increase = cf.format(increment);
- String increase_perc = cf.format((increment) - prcnt );
- System.out.println("You will have " + increase + " % ");
- System.out.println("Increment == + " + increase_perc + " % ");
+ System.out.println("You will have " +Tools.DecimalFormatter(increment) + " % ");
+ System.out.println("Increment == + " + Tools.DecimalFormatter(increment - Current_Attendance_Percentage) + " % ");
  System.out.println("Would you like to retain this as default attendance ? ");
  System.out.println("1.Yes");
  System.out.println("2.No");
@@ -109,9 +131,9 @@ import java.text.DecimalFormat;
 
  }
  if(dec == 1) {
-    total += (periods1 * input);
-    attended += (periods1 * input );
-    prcnt = ((double)attended / total) * 100 ;
+    TotalPeriods_Conducted += (TotalPeriods_in_a_Day * input);
+    Periods_Attended += (TotalPeriods_in_a_Day * input );
+    Current_Attendance_Percentage = ((double)Periods_Attended / TotalPeriods_Conducted) * 100 ;
    
      
  }
@@ -124,18 +146,15 @@ import java.text.DecimalFormat;
  public void Decrement(int input ) {
      try {
  double Decrement = 0;
- if(periods){
- Decrement =( ((double)attended ) / (total + (input * periods1)) ) * 100;
+ if(Current_Format == AttendanceFormat.Periods){
+ Decrement =( ((double)Periods_Attended ) / (TotalPeriods_Conducted + (input * TotalPeriods_in_a_Day)) ) * 100;
  
  
  } else {
- Decrement = (((double)(attended * periods1)) / ((total * periods1) + (input * periods1) )) * 100;
+ Decrement = (((double)(Periods_Attended * TotalPeriods_in_a_Day)) / ((TotalPeriods_Conducted * TotalPeriods_in_a_Day) + (input * TotalPeriods_in_a_Day) )) * 100;
  }
- DecimalFormat bf = new DecimalFormat("#.00");
- String decrease = bf.format(Decrement);
- String decrease_perc = bf.format((prcnt-Decrement));
- System.out.println("You will have " +decrease + " % ");
- System.out.println("Decrement == - " + decrease_perc + " % ");
+ System.out.println("You will have " +Tools.DecimalFormatter(Decrement) + " % ");
+ System.out.println("Decrement == - " + Tools.DecimalFormatter(Current_Attendance_Percentage-Decrement) + " % ");
  System.out.println("Would you like to retain this as default attendance ? ");
  System.out.println("1.Yes");
  System.out.println("2.No");
@@ -146,8 +165,8 @@ import java.text.DecimalFormat;
 
  }
  if(dec == 1) {
-    total += (periods1 * input);
-    prcnt = ((double)attended / total) * 100 ;
+    TotalPeriods_Conducted += (TotalPeriods_in_a_Day * input);
+    Current_Attendance_Percentage = ((double)Periods_Attended / TotalPeriods_Conducted) * 100 ;
  }
  
  }
@@ -162,11 +181,14 @@ import java.text.DecimalFormat;
  
  }
  public class Main {
+
  public static void main(String[] args) {
  Scanner sc = new Scanner(System.in);
  int input = 5;
  int edge_case = 1;
- Calc cal = new Calc();
+ 
+ AttendanceFormat Current_Format = AttendanceFormat.Periods;
+ AttendanceCalculator user1 = new AttendanceCalculator();
  do {
  System.out.println("Welcome to Attendance Calculator ");
  System.out.println("1.Attendance input");
@@ -185,37 +207,28 @@ import java.text.DecimalFormat;
  switch(input) {
  case 1:
 try {
- String name = "n";
- Boolean cond2 = true;
  System.out.println("Attendance Format");
  System.err.println("1.Periods");
  System.err.println("2.Days");
- int cond = sc.nextInt();
- while(cal.inputhandle(cond)) {
+ int FormatChoice = sc.nextInt();
+ while(user1.inputhandle(FormatChoice)) {
  System.out.println("You have entered Wrong input");
  System.err.println("Enter again ");
- cond = sc.nextInt();
- 
+ FormatChoice = sc.nextInt();
  }
- if(cond == 1) {
- name = "Periods";
- cond2 = true;
- 
- 
+ if(FormatChoice == 1) {
+ Current_Format = AttendanceFormat.Periods;
  }
  else {
- name = "Days";
- cond2 = false;
- 
- 
+Current_Format = AttendanceFormat.Days;
  }
- System.out.println("Enter total " +name );
- int total = sc.nextInt();
- System.out.println("Enter Attended " + name);
- int attended = sc.nextInt();
+ System.out.println("Enter total " +Current_Format );
+ int TotalInput = sc.nextInt();
+ System.out.println("Enter Attended " + Current_Format);
+ int AttendedInput = sc.nextInt();
  System.out.println("Enter The toal no of periods in a day ");
- int periods = sc.nextInt();
- cal.cal(total,attended,cond2,periods);
+ int TotalPeriods_in_a_Day = sc.nextInt();
+ user1.InputTaker(TotalInput, AttendedInput, FormatChoice, TotalPeriods_in_a_Day);
  edge_case = 2;
 }
 catch(InputMismatchException e) {
@@ -230,7 +243,7 @@ catch(InputMismatchException e) {
  System.out.println("Please Enter Attendance Input ");
  }
  else {
- cal.AttdCalc();
+ user1.AttdCalc();
  }
      }
      catch(InputMismatchException e ) {
@@ -244,7 +257,7 @@ catch(InputMismatchException e) {
      
     System.out.println("Enter Attendance Requirement : ");
     int req = sc.nextInt();
-    while(cal.custmAttd(req) == false) {
+    while(user1.custmAttd(req) == false) {
     System.out.println("Enter requirement properly ");
     req = sc.nextInt();
      }
@@ -261,7 +274,7 @@ catch(InputMismatchException e) {
  System.out.println("1.Reduction Calculator");
  System.out.println("2.Increment Calculator");
  int choice = sc.nextInt();
- while(cal.inputhandle(choice)) {
+ while(user1.inputhandle(choice)) {
  System.out.println("You have entered Wrong input ");
  choice = sc.nextInt();
  }
@@ -269,13 +282,13 @@ catch(InputMismatchException e) {
  if(choice == 1) {
  System.out.println("No of days you plan to Bunk : ");
  days = sc.nextInt();
- cal.Decrement(days);
+ user1.Decrement(days);
  
  }
  else {
  System.out.println("No of days you plan to Attend : ");
  days = sc.nextInt();
- cal.Increment(days);
+ user1.Increment(days);
  }
      }
      catch(InputMismatchException e) {
@@ -295,7 +308,7 @@ catch(InputMismatchException e) {
  }
  while(input != 0);
  sc.close();
- Calc.dc.close();
+ user1.dc.close();
  System.out.println("Exiting.....");
  }
  }
