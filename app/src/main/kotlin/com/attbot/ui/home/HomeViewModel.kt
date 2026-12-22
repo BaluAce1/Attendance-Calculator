@@ -2,6 +2,7 @@ package com.attbot.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.attbot.core.common.TodayRefreshGate
 import com.attbot.domain.calculator.AttendanceEngine
 import com.attbot.domain.model.AttendanceRecord
 import com.attbot.domain.model.AttendanceStatus
@@ -73,6 +74,7 @@ class HomeViewModel @Inject constructor(
     )
 
     private val refreshTick = MutableStateFlow(0)
+    private val todayRefreshGate = TodayRefreshGate(timeProvider)
     private val pendingUndo = MutableStateFlow<PendingUndo?>(null)
     private var undoDismissJob: Job? = null
 
@@ -120,8 +122,13 @@ class HomeViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    /** Re-reads "today" and recomputes the visible state (e.g. after returning at midnight). */
+    /**
+     * Re-reads "today" and recomputes the visible state (e.g. after returning at midnight).
+     * A same-day resume is a no-op: data changes already arrive through the observed flows, so
+     * re-subscribing them and rewriting the cached summary on every resume was pure overhead.
+     */
     fun refresh() {
+        if (!todayRefreshGate.shouldRefresh()) return
         refreshTick.update { it + 1 }
         viewModelScope.launch {
             semesterRepository.getActiveSemester()?.let { attendanceRepository.recomputeSummary(it.id) }

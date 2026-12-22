@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Home-screen widget metadata. 4x2 default cell size, resizable, refreshed by Glance updates
-  (marks, app resume, reminders) plus a 30-minute fallback so the date/"today" roll over by morning.
+  (in-app data observer, quick actions, app resume, reminders), a self-rescheduling WorkManager
+  request just after each local midnight, and updatePeriodMillis as a launcher-dependent fallback.
 -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_description"

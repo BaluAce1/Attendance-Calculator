@@ -28,11 +28,20 @@ Download the latest APK from the [**Releases page**](https://github.com/BaluAce1
 - **Opening totals & "Already included"** — enter classes conducted before installing AttBot and mark overlapping days so they aren't double-counted.
 - **Calendar & holiday management** — edit past days, mark no-class/holiday overrides, and toggle bundled Indian national & state/UT holidays or add custom ones.
 - **4-week Plan mode** — tap days to simulate attending or hold to simulate missing without touching your real attendance data.
-- **Home-screen widget** — hand-drawn notebook gauge with one-tap Present/Absent marking and a pencil shortcut to edit today.
+- **Home-screen widget** — hand-drawn notebook gauge with one-tap Present/Absent marking and a pencil shortcut to edit today. It updates itself when you mark attendance in the app and rolls over at midnight without opening AttBot.
 - **Opt-in reminders** — independent morning and evening notifications with quick actions (never auto-marks you absent).
 - **Multiple semesters** — switch between active and archived semesters while keeping full per-day history, and edit semester metadata or opening base totals.
 - **Local backup & restore** — export and restore a full versioned JSON snapshot using Android's system file picker.
 - **Light & warm dark mode** — choose System, Light (cream paper), or Dark (warm charcoal notebook).
+
+---
+
+## Performance notes
+
+- **Lightweight startup** — `AttBotApplication.onCreate()` does no database or JSON work. Bundled holidays are merged once (versioned seed marker), so later launches only cost a preferences read; the previous per-launch asset parse and summary rewrite are gone.
+- **No work on same-day resumes** — Home, Calendar and Plan only rebuild "today"s state and the cached summary when the date actually changes (or on the first resume of a process). Data edits arrive through observed Room/DataStore flows instead.
+- **Cheap widget refreshes** — placed widgets refresh after in-app data changes and at midnight via WorkManager (no exact alarms), and Glance redraws are skipped when the computed state is unchanged.
+- **Off-main-thread storage** — all Room/DataStore reads and writes are suspending; release builds use R8 minification and resource shrinking.
 
 ---
 

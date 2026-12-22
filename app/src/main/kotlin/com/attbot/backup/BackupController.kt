@@ -8,6 +8,7 @@ import com.attbot.data.local.db.Mappers.toDomain
 import com.attbot.data.local.db.Mappers.toEntities
 import com.attbot.data.local.db.Mappers.toEntity
 import com.attbot.data.local.db.SummaryCache
+import com.attbot.data.local.seed.HolidaySeedMarker
 import com.attbot.domain.model.WeeklyTimetable
 import com.attbot.domain.repository.SettingsRepository
 import com.attbot.domain.time.TimeProvider
@@ -58,6 +59,7 @@ class RoomBackupController @Inject constructor(
     private val reminderScheduler: ReminderScheduler,
     private val widgetUpdater: WidgetUpdater,
     private val timeProvider: TimeProvider,
+    private val holidaySeedMarker: HolidaySeedMarker,
 ) : BackupController {
 
     override fun suggestedFileName(): String = "attbot-backup-${timeProvider.today()}.json"
@@ -153,6 +155,10 @@ class RoomBackupController @Inject constructor(
                     db.holidayDao().upsertAll(holidays.map { it.toEntity() })
                 }
             }
+
+            // The holiday table was replaced: forget the seed marker so the next app start merges
+            // any bundled rows this backup predates (INSERT OR IGNORE keeps the restored toggles).
+            runCatching { holidaySeedMarker.reset() }
 
             // SummaryCache reads selectedStateCode from settings, so restore settings first.
             settingsRepository.updateSettings { settings }

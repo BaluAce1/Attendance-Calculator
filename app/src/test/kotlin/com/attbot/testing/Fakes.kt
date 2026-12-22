@@ -6,6 +6,7 @@ import com.attbot.backup.BackupController
 import com.attbot.backup.BackupFile
 import com.attbot.backup.BackupPreview
 import com.attbot.backup.BackupReadResult
+import com.attbot.data.local.seed.HolidaySeedMarker
 import com.attbot.domain.model.UserSettings
 import com.attbot.reminders.NotificationGate
 import com.attbot.reminders.ReminderDecision
@@ -14,6 +15,7 @@ import com.attbot.reminders.ReminderNotifier
 import com.attbot.reminders.ReminderScheduler
 import com.attbot.settings.SystemSettingsNavigator
 import com.attbot.widget.WidgetPinManager
+import com.attbot.widget.WidgetRefreshScheduler
 import com.attbot.widget.WidgetUpdater
 
 /** Records every scheduler interaction instead of touching WorkManager. */
@@ -68,6 +70,46 @@ class FakeWidgetUpdater : WidgetUpdater {
     override suspend fun updateAll() {
         updateCount++
         if (throwOnUpdate) error("Fake widget refresh failure")
+    }
+}
+
+/** Records midnight widget-refresh scheduling without touching WorkManager. */
+class FakeWidgetRefreshScheduler : WidgetRefreshScheduler {
+    var syncCount: Int = 0
+        private set
+    var scheduleNextCount: Int = 0
+        private set
+    var throwOnSync: Boolean = false
+
+    override suspend fun sync() {
+        syncCount++
+        if (throwOnSync) error("Fake widget scheduler failure")
+    }
+
+    override suspend fun scheduleNext() {
+        scheduleNextCount++
+    }
+}
+
+/**
+ * In-memory [HolidaySeedMarker]. Starts unseeded, exactly like a fresh install; tests that need
+ * the "already seeded" fast path call [markSeeded] first.
+ */
+class InMemoryHolidaySeedMarker(initialVersion: Int = 0) : HolidaySeedMarker {
+    var version: Int = initialVersion
+        private set
+    var markCalls: Int = 0
+        private set
+
+    override suspend fun seededVersion(): Int = version
+
+    override suspend fun markSeeded(version: Int) {
+        this.version = version
+        markCalls++
+    }
+
+    override suspend fun reset() {
+        version = 0
     }
 }
 

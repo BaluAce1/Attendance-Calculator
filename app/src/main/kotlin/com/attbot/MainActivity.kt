@@ -10,16 +10,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import com.attbot.core.designsystem.theme.AttBotTheme
 import com.attbot.domain.model.ThemeMode
 import com.attbot.domain.model.UserSettings
 import com.attbot.domain.repository.SettingsRepository
 import com.attbot.ui.AttBotApp
-import com.attbot.widget.WidgetUpdater
+import com.attbot.widget.WidgetRefreshObserver
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
-import kotlinx.coroutines.launch
 
 /**
  * Single-Activity entry point.
@@ -28,8 +26,9 @@ import kotlinx.coroutines.launch
  *   hands off to `Theme.AttBot` via `postSplashScreenTheme`.
  * - Draws edge-to-edge; the Compose tree handles system-bar insets itself.
  * - Observes [SettingsRepository] for the user's System / Light / Dark theme override.
- * - No blocking work happens here; onResume refreshes any placed home-screen widget from the
- *   current Room data (best effort, off the main thread).
+ * - No blocking work happens here. The widget is kept in sync by [WidgetRefreshObserver] (data
+ *   changes while the process is alive) plus a refresh request on every resume (external changes
+ *   made while the process was dead). Both are best effort and off the main thread.
  * - A widget pencil tap starts this activity with [ACTION_OPEN_TODAY_EDIT], which asks the
  *   Compose tree to open today's edit dialog as soon as Home is visible.
  */
@@ -37,7 +36,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
     @Inject
-    lateinit var widgetUpdater: WidgetUpdater
+    lateinit var widgetRefreshObserver: WidgetRefreshObserver
 
     @Inject
     lateinit var settingsRepository: SettingsRepository
@@ -48,6 +47,8 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Starts watching Room/settings for widget-relevant changes (idempotent, app lifetime).
+        widgetRefreshObserver.start()
         consumeOpenTodayEditIntent(intent)
         setContent {
             val settings by settingsRepository.settings.collectAsStateWithLifecycle(
@@ -75,9 +76,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        lifecycleScope.launch {
-            runCatching { widgetUpdater.updateAll() }
-        }
+        // Covers changes made while the process was not running; coalesced with data triggers.
+        widgetRefreshObserver.requestRefresh()
     }
 
     private fun consumeOpenTodayEditIntent(intent: Intent?) {

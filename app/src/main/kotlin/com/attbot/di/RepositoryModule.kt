@@ -1,6 +1,8 @@
 package com.attbot.di
 
+import com.attbot.data.local.datastore.DataStoreHolidaySeedMarker
 import com.attbot.data.local.datastore.DataStoreSettingsRepository
+import com.attbot.data.local.seed.HolidaySeedMarker
 import com.attbot.data.repository.RoomAttendanceRepository
 import com.attbot.data.repository.RoomHolidayRepository
 import com.attbot.data.repository.RoomSemesterRepository
@@ -40,4 +42,8 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindSettingsRepository(impl: DataStoreSettingsRepository): SettingsRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindHolidaySeedMarker(impl: DataStoreHolidaySeedMarker): HolidaySeedMarker
 }

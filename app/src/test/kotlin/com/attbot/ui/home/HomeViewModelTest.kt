@@ -12,6 +12,7 @@ import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -447,6 +448,27 @@ class HomeViewModelTest {
             AttendanceStatus.ALREADY_INCLUDED,
             graph.attendanceRepository.getRecord(semesterId, today)?.status,
         )
+    }
+
+    @Test
+    fun `same-day refresh does not rewrite the cached summary`() = runBlocking {
+        val semesterId = createSemester()
+        val vm = graph.homeViewModel()
+        vm.awaitState { it.today.enabled }
+
+        // First resume of the process refreshes today's cached fields.
+        vm.refresh()
+        withTimeout(5_000) {
+            while (graph.attendanceRepository.getSummary(semesterId)?.lastComputed != now) delay(10)
+        }
+        val computedAt = graph.attendanceRepository.getSummary(semesterId)!!.lastComputed
+
+        // A later resume on the same day must be a no-op, even though wall-clock time moved on.
+        clock.fixedNow = now.plusSeconds(3_600)
+        vm.refresh()
+        Thread.sleep(200)
+
+        assertEquals(computedAt, graph.attendanceRepository.getSummary(semesterId)!!.lastComputed)
     }
 
     @Test

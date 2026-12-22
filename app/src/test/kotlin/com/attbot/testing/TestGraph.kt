@@ -95,13 +95,15 @@ class TestGraph(
     val semesterRepository = RoomSemesterRepository(db, summaryCache)
     val attendanceRepository = RoomAttendanceRepository(db, summaryCache)
     val timetableRepository = RoomTimetableRepository(db, summaryCache)
-    val holidayRepository = RoomHolidayRepository(appContext, db, summaryCache)
+    val holidaySeedMarker = InMemoryHolidaySeedMarker()
+    val holidayRepository = RoomHolidayRepository(appContext, db, summaryCache, holidaySeedMarker)
 
     // Phase 5 fakes shared by the ViewModels and dispatch tests.
     val reminderScheduler = FakeReminderScheduler()
     val notificationGate = FakeNotificationGate()
     val reminderNotifier = FakeReminderNotifier()
     val widgetUpdater = FakeWidgetUpdater()
+    val widgetRefreshScheduler = FakeWidgetRefreshScheduler()
     val widgetPinManager = FakeWidgetPinManager()
     val systemSettingsNavigator = FakeSystemSettingsNavigator()
     val backupController = FakeBackupController()
@@ -175,7 +177,10 @@ class TestGraph(
         settingsRepository = settingsRepository,
         semesterRepository = semesterRepository,
         holidayRepository = holidayRepository,
+        attendanceRepository = attendanceRepository,
+        timeProvider = clock,
         reminderScheduler = reminderScheduler,
+        widgetRefreshScheduler = widgetRefreshScheduler,
     ))
 
     fun calendarViewModel(): CalendarViewModel = retain(CalendarViewModel(

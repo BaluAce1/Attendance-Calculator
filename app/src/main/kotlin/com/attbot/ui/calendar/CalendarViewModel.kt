@@ -2,6 +2,7 @@ package com.attbot.ui.calendar
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.attbot.core.common.TodayRefreshGate
 import com.attbot.domain.calculator.AttendanceEngine
 import com.attbot.domain.model.AttendanceRecord
 import com.attbot.domain.model.AttendanceStatus
@@ -77,6 +78,7 @@ class CalendarViewModel @Inject constructor(
 
     private val initialToday: LocalDate = timeProvider.today()
     private val refreshTick = MutableStateFlow(0)
+    private val todayRefreshGate = TodayRefreshGate(timeProvider)
     private val currentMonth = MutableStateFlow(YearMonth.from(initialToday))
     private val selectedDate = MutableStateFlow(initialToday)
 
@@ -159,8 +161,12 @@ class CalendarViewModel @Inject constructor(
         selectedDate.value = target.atDay(day)
     }
 
-    /** Re-reads "today" on resume and refreshes the cached summary's `today` fields. */
+    /**
+     * Re-reads "today" on resume and refreshes the cached summary's `today` fields.
+     * Same-day resumes are no-ops; only a real date rollover needs the rebuild.
+     */
     fun refresh() {
+        if (!todayRefreshGate.shouldRefresh()) return
         refreshTick.update { it + 1 }
         viewModelScope.launch {
             semesterRepository.getActiveSemester()?.let { attendanceRepository.recomputeSummary(it.id) }

@@ -11,7 +11,9 @@ import com.attbot.settings.SystemSettingsNavigator
 import com.attbot.widget.AndroidWidgetPinManager
 import com.attbot.widget.GlanceWidgetUpdater
 import com.attbot.widget.WidgetPinManager
+import com.attbot.widget.WidgetRefreshScheduler
 import com.attbot.widget.WidgetUpdater
+import com.attbot.widget.WorkManagerWidgetRefreshScheduler
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -38,6 +40,12 @@ abstract class Phase5Module {
     @Binds
     @Singleton
     abstract fun bindWidgetUpdater(impl: GlanceWidgetUpdater): WidgetUpdater
+
+    @Binds
+    @Singleton
+    abstract fun bindWidgetRefreshScheduler(
+        impl: WorkManagerWidgetRefreshScheduler,
+    ): WidgetRefreshScheduler
 
     @Binds
     @Singleton

@@ -1,5 +1,6 @@
 package com.attbot.data
 
+import com.attbot.data.local.seed.HolidaySeedParser
 import com.attbot.domain.model.AttendanceRecord
 import com.attbot.domain.model.Holiday
 import com.attbot.domain.model.HolidaySource
@@ -98,7 +99,9 @@ class HolidayRepositoryTest {
         assertFalse(LocalDate.of(2026, 1, 26) in graph.holidayRepository.observeEnabledHolidayDates(null).first())
         assertNotNull(graph.holidayRepository.getHoliday("in-national-2026-01-26"))
 
-        // ...and survives re-seeding (INSERT OR IGNORE must not reset it or add duplicates).
+        // ...and survives a real re-merge (INSERT OR IGNORE must not reset it or add duplicates).
+        // Reset the version marker so this exercises the parsing/merge path, not the fast path.
+        graph.holidaySeedMarker.reset()
         graph.holidayRepository.ensureBundledHolidaysLoaded()
         val afterReseed = graph.holidayRepository.observeHolidays(null).first()
         assertEquals(seeded.size, afterReseed.size)
@@ -310,5 +313,44 @@ class HolidayRepositoryTest {
         // Sorted by date then id.
         val kaList = graph.holidayRepository.observeHolidays("KA").first()
         assertEquals(kaList.sortedWith(compareBy<Holiday> { it.date }.thenBy { it.id }), kaList)
+    }
+
+    @Test
+    fun `seeding is versioned so later app starts skip the asset parse and summary recompute`() = runBlocking {
+        val semesterId = createSemester()
+        graph.holidayRepository.ensureBundledHolidaysLoaded()
+        assertEquals(
+            HolidaySeedParser.SUPPORTED_SCHEMA_VERSION,
+            graph.holidaySeedMarker.version,
+        )
+
+        val summaryBefore = graph.attendanceRepository.getSummary(semesterId)!!
+        val markCallsBefore = graph.holidaySeedMarker.markCalls
+
+        // Next launch: clock moved on, but the same bundled version is already merged.
+        clock.fixedNow = now.plusSeconds(86_400)
+        graph.holidayRepository.ensureBundledHolidaysLoaded()
+
+        assertEquals(markCallsBefore, graph.holidaySeedMarker.markCalls)
+        assertEquals(
+            summaryBefore.lastComputed,
+            graph.attendanceRepository.getSummary(semesterId)!!.lastComputed,
+        )
+    }
+
+    @Test
+    fun `reset after restore re-merges bundled rows without losing restored toggles`() = runBlocking {
+        createSemester()
+        graph.holidayRepository.ensureBundledHolidaysLoaded()
+        graph.holidayRepository.setHolidayEnabled("in-national-2026-01-26", false)
+
+        graph.holidaySeedMarker.reset()
+        graph.holidayRepository.ensureBundledHolidaysLoaded()
+
+        assertFalse(graph.holidayRepository.getHoliday("in-national-2026-01-26")!!.enabled)
+        assertEquals(
+            HolidaySeedParser.SUPPORTED_SCHEMA_VERSION,
+            graph.holidaySeedMarker.version,
+        )
     }
 }

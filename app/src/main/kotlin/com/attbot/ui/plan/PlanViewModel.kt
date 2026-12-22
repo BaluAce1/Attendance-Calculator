@@ -3,6 +3,7 @@ package com.attbot.ui.plan
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.attbot.core.common.PercentFormatter
+import com.attbot.core.common.TodayRefreshGate
 import com.attbot.domain.model.TrackingMode
 import com.attbot.domain.repository.AttendanceRepository
 import com.attbot.domain.repository.HolidayRepository
@@ -45,6 +46,7 @@ class PlanViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val refreshTick = MutableStateFlow(0)
+    private val todayRefreshGate = TodayRefreshGate(timeProvider)
     private val planMarks = MutableStateFlow<Map<LocalDate, PlanDayMark>>(emptyMap())
 
     private val _targetDialog = MutableStateFlow<TargetEditUiState?>(null)
@@ -89,8 +91,12 @@ class PlanViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    /** Re-reads "today" and recomputes the visible planner (e.g. after returning at midnight). */
+    /**
+     * Re-reads "today" and recomputes the visible planner (e.g. after returning at midnight).
+     * Same-day resumes are no-ops; only a real date rollover needs the rebuild.
+     */
     fun refresh() {
+        if (!todayRefreshGate.shouldRefresh()) return
         refreshTick.update { it + 1 }
         viewModelScope.launch {
             semesterRepository.getActiveSemester()?.let { attendanceRepository.recomputeSummary(it.id) }

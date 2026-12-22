@@ -51,6 +51,7 @@ class RoomBackupControllerTest {
             reminderScheduler = graph.reminderScheduler,
             widgetUpdater = graph.widgetUpdater,
             timeProvider = clock,
+            holidaySeedMarker = graph.holidaySeedMarker,
         )
         tempFile = File.createTempFile("attbot-backup-test", ".json")
     }

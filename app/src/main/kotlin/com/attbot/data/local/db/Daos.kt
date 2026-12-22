@@ -104,9 +104,12 @@ interface HolidayDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(entities: List<HolidayEntity>)
 
-    /** Seeds bundled rows without overwriting user toggles or edits (existing ids are kept). */
+    /**
+     * Seeds bundled rows without overwriting user toggles or edits (existing ids are kept).
+     * Returns the row ids: `-1` means the row already existed and nothing changed.
+     */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertIgnoreAll(entities: List<HolidayEntity>)
+    suspend fun insertIgnoreAll(entities: List<HolidayEntity>): List<Long>
 
     @Query("UPDATE holidays SET enabled = :enabled WHERE id = :id")
     suspend fun setEnabled(id: String, enabled: Boolean)

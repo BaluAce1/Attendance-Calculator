@@ -6,6 +6,7 @@ import com.attbot.data.local.db.AttBotDatabase
 import com.attbot.data.local.db.Mappers.toDomain
 import com.attbot.data.local.db.Mappers.toEntity
 import com.attbot.data.local.db.SummaryCache
+import com.attbot.data.local.seed.HolidaySeedMarker
 import com.attbot.data.local.seed.HolidaySeedParser
 import com.attbot.domain.model.Holiday
 import com.attbot.domain.model.HolidaySource
@@ -27,12 +28,15 @@ import kotlinx.coroutines.withContext
  * - Every mutation (including bundled seeding) recomputes the active semester's cached summary
  *   in the same transaction, so toggling a holiday immediately updates Home/widget numbers.
  * - Bundled data is seeded idempotently with INSERT OR IGNORE: user toggles survive re-seeding.
+ * - [HolidaySeedMarker] short-circuits re-seeding after the first launch, so normal app starts
+ *   skip the asset read, JSON parse, inserts and summary recompute entirely.
  */
 @Singleton
 class RoomHolidayRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val db: AttBotDatabase,
     private val summaryCache: SummaryCache,
+    private val seedMarker: HolidaySeedMarker,
 ) : HolidayRepository {
 
     private val dao = db.holidayDao()
@@ -78,6 +82,11 @@ class RoomHolidayRepository @Inject constructor(
     }
 
     override suspend fun ensureBundledHolidaysLoaded() {
+        val version = HolidaySeedParser.SUPPORTED_SCHEMA_VERSION
+        // Fast path after the first launch: no asset I/O, no JSON parse, no writes, no recompute.
+        // Bump SUPPORTED_SCHEMA_VERSION whenever holidays.json changes so new rows get merged.
+        if (seedMarker.seededVersion() >= version) return
+
         val source = withContext(Dispatchers.IO) {
             context.assets.open(HolidaySeedParser.BUNDLED_ASSET_NAME)
                 .bufferedReader()
@@ -85,9 +94,13 @@ class RoomHolidayRepository @Inject constructor(
         }
         val bundled = HolidaySeedParser.parse(source)
         db.withTransaction {
-            dao.insertIgnoreAll(bundled.map { it.toEntity() })
-            recomputeActiveSummary()
+            val inserted = dao.insertIgnoreAll(bundled.map { it.toEntity() })
+            // Recomputing is only needed when this launch actually added rows. The summary's
+            // "today" fields are refreshed by AppStartViewModel when stale and by the first
+            // resume of each process.
+            if (inserted.any { it != -1L }) recomputeActiveSummary()
         }
+        seedMarker.markSeeded(version)
     }
 
     /** Must be called inside a Room transaction; refreshes the active semester when present. */
