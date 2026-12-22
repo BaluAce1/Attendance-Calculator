@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Kept in sync with core/designsystem/theme/Color.kt (dark-paper palette). -->
+    <color name="paper">#14161B</color>
+    <color name="ink">#F4ECDC</color>
+    <color name="accent_teal">#3DD6CE</color>
+    <color name="ic_launcher_background">#1F6F73</color>
+</resources>

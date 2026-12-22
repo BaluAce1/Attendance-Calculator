@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AttBot</string>
+    <string name="widget_label">AttBot attendance</string>
+    <string name="widget_description">Your attendance in a small ring gauge with one-tap Present and Absent stickers.</string>
+</resources>

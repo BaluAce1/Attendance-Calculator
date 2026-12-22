@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Monochrome notification / widget glyph: a small hand-drawn ring gauge with a check mark,
+  matching the launcher icon's ring + tick. Only alpha matters for notification tinting.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:pathData="M12,3.6 C16.7,3.5 20.5,7.4 20.4,12.1 C20.35,16.7 16.6,20.4 12.05,20.4 C7.4,20.4 3.6,16.6 3.6,12 C3.55,7.4 7.4,3.65 12,3.6 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M8.1,12.2 C9.1,13.2 10.1,14.2 11.1,15.1 C12.7,12.7 14.4,10.4 16.1,8.3" />
+</vector>

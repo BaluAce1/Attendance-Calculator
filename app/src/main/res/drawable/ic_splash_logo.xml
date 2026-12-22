@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Splash screen icon (drawn inside the platform's circular icon mask).
+  Same original ring-gauge sticker as the launcher foreground, with a little more padding.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path
+        android:fillColor="#FFC83D"
+        android:strokeColor="#1E2430"
+        android:strokeWidth="3.5"
+        android:strokeLineJoin="round"
+        android:pathData="M54,24 a30,30 0 1,0 0,60 a30,30 0 1,0 0,-60 Z" />
+
+    <path
+        android:fillColor="#FFF8E7"
+        android:pathData="M54,30 a24,24 0 1,0 0,48 a24,24 0 1,0 0,-48 Z" />
+
+    <path
+        android:strokeColor="#1E2430"
+        android:strokeWidth="7.5"
+        android:strokeLineCap="round"
+        android:pathData="M54,35.5 a18.5,18.5 0 1,0 0,37 a18.5,18.5 0 1,0 0,-37 Z" />
+
+    <path
+        android:strokeColor="#0E9F9A"
+        android:strokeWidth="7.5"
+        android:strokeLineCap="round"
+        android:pathData="M54,35.5 A18.5,18.5 0 1,1 35.5,54" />
+
+    <path
+        android:strokeColor="#1E2430"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M45.5,54.5 L51.5,60.5 L63,47.5" />
+</vector>

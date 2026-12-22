@@ -1,0 +1,29 @@
+# Gradle / Android build output
+.gradle/
+build/
+**/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Generated outputs (screenshots from Robolectric tests, baseline profiles, etc.)
+app/build/
+**/outputs/
+
+# Android Studio / IntelliJ
+*.iml
+.idea/
+.DS_Store
+
+# Kotlin
+.kotlin/
+
+# Keystores (never commit signing material)
+*.jks
+*.keystore

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Adaptive icon foreground (108dp canvas, 66dp safe zone centred at 54,54).
+  Original artwork: a sunny-yellow sticker with a hand-drawn ring gauge, a teal progress arc
+  and an ink check mark. Drawn only with simple strokes so it stays crisp at every size.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Sunny sticker disc with bold ink outline -->
+    <path
+        android:fillColor="#FFC83D"
+        android:strokeColor="#1E2430"
+        android:strokeWidth="3.5"
+        android:strokeLineJoin="round"
+        android:pathData="M54,27 a27,27 0 1,0 0,54 a27,27 0 1,0 0,-54 Z" />
+
+    <!-- Whiter inner highlight for a paper-cut feel -->
+    <path
+        android:fillColor="#FFF8E7"
+        android:pathData="M54,32 a22,22 0 1,0 0,44 a22,22 0 1,0 0,-44 Z" />
+
+    <!-- Gauge track (ink outline ring) -->
+    <path
+        android:strokeColor="#1E2430"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:pathData="M54,37 a17,17 0 1,0 0,34 a17,17 0 1,0 0,-34 Z" />
+
+    <!-- Teal progress arc (75% of the ring, clockwise from 12 o'clock) -->
+    <path
+        android:strokeColor="#0E9F9A"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:pathData="M54,37 A17,17 0 1,1 37,54" />
+
+    <!-- Check mark -->
+    <path
+        android:strokeColor="#1E2430"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M46.5,54.5 L52,60 L62.5,48" />
+
+    <!-- Pencil accent tucked at the bottom-right -->
+    <path
+        android:fillColor="#F0564F"
+        android:strokeColor="#1E2430"
+        android:strokeWidth="2.2"
+        android:strokeLineJoin="round"
+        android:pathData="M63,84 L70,77 L77,80 L69,88 L62,89 Z" />
+    <path
+        android:fillColor="#FFF8E7"
+        android:strokeColor="#1E2430"
+        android:strokeWidth="2.2"
+        android:strokeLineJoin="round"
+        android:pathData="M77,80 L80,77 L83,80 L80,83 Z" />
+</vector>

@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Hand-drawn tick, tinted by the widget so it reads on the green sticker. -->
+    <path
+        android:pathData="M4.2,12.6 C6.1,14.2 8.2,16.6 9.6,18.4 C12.4,13.1 16.2,9.0 20.4,5.8"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+</vector>
