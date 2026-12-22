@@ -9,6 +9,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -42,19 +45,24 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.attbot.core.designsystem.component.SketchButton
 import com.attbot.core.designsystem.component.SketchCard
 import com.attbot.core.designsystem.component.SketchDivider
+import com.attbot.core.designsystem.component.SketchIconButton
+import com.attbot.core.designsystem.component.SketchSelectChip
 import com.attbot.core.designsystem.component.SketchStepper
+import com.attbot.core.designsystem.component.SketchTextField
 import com.attbot.core.designsystem.component.SketchToggleRow
 import com.attbot.core.designsystem.component.StickerChip
 import com.attbot.core.designsystem.icons.AttBotIcons
 import com.attbot.core.designsystem.sketch.sketchyBackground
 import com.attbot.core.designsystem.theme.AttBotTheme
 import com.attbot.core.designsystem.theme.AttBotType
+import com.attbot.domain.model.ThemeMode
 import com.attbot.reminders.ReminderKind
+import java.time.DayOfWeek
 
 /**
- * Stateful Settings entry point. Collects the immutable UI state + time-editor dialog, refreshes
- * permission/scheduling on resume, and owns the Android 13+ runtime notification permission
- * request (the only platform piece of opting in).
+ * Stateful Settings entry point. Collects immutable UI state and dialogs, refreshes
+ * permission/scheduling on resume, and owns the runtime notification permission + SAF
+ * document-picker launchers.
  */
 @Composable
 fun SettingsRoute(
@@ -79,11 +87,34 @@ fun SettingsRoute(
         viewModel.onNotificationPermissionResult()
     }
 
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) viewModel.exportBackup(uri)
+    }
+
+    val restoreLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) viewModel.prepareRestore(uri)
+    }
+
     val current = state
     if (current != null) {
         SettingsScreen(
             state = current,
             modifier = modifier,
+            onSelectTheme = viewModel::setThemeMode,
+            onEditSemester = viewModel::openSemesterEditor,
+            onNewSemester = viewModel::openNewSemesterEditor,
+            onSwitchSemester = viewModel::activateSemester,
+            onRequestDeleteSemester = viewModel::requestDeleteSemester,
+            onExportBackup = {
+                runCatching { exportLauncher.launch(current.backupFileName) }
+            },
+            onRestoreBackup = {
+                runCatching { restoreLauncher.launch(arrayOf("*/*")) }
+            },
             onEnableReminders = {
                 viewModel.enableReminders()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !current.notificationsAllowed) {
@@ -97,6 +128,29 @@ fun SettingsRoute(
             onOpenNotificationSettings = viewModel::openNotificationSettings,
             onAddWidget = viewModel::requestWidgetPin,
         )
+
+        current.semesterEditor?.let { editor ->
+            SemesterEditorDialog(
+                editor = editor,
+                onEvent = viewModel::onSemesterEditorEvent,
+            )
+        }
+
+        current.restorePreview?.let { preview ->
+            RestoreConfirmDialog(
+                preview = preview,
+                onConfirm = viewModel::confirmRestore,
+                onDismiss = viewModel::dismissRestore,
+            )
+        }
+
+        current.pendingDeleteSemester?.let { deleteConfirm ->
+            DeleteSemesterConfirmDialog(
+                confirm = deleteConfirm,
+                onConfirm = viewModel::confirmDeleteSemester,
+                onDismiss = viewModel::dismissDeleteSemester,
+            )
+        }
     } else {
         Box(modifier = modifier.fillMaxSize())
     }
@@ -115,13 +169,20 @@ fun SettingsRoute(
 }
 
 /**
- * Stateless Settings screen (paper + pencil notebook style). Every label, time and banner flag
- * arrives pre-computed in [SettingsUiState]; callbacks only forward user intents.
+ * Stateless Settings screen (paper + pencil notebook style). Every label, time, chip state and
+ * message arrives pre-computed in [SettingsUiState]; callbacks only forward user intents.
  */
 @Composable
 fun SettingsScreen(
     state: SettingsUiState,
     modifier: Modifier = Modifier,
+    onSelectTheme: (ThemeMode) -> Unit = {},
+    onEditSemester: () -> Unit = {},
+    onNewSemester: () -> Unit = {},
+    onSwitchSemester: (Long) -> Unit = {},
+    onRequestDeleteSemester: (Long) -> Unit = {},
+    onExportBackup: () -> Unit = {},
+    onRestoreBackup: () -> Unit = {},
     onEnableReminders: () -> Unit = {},
     onReminderEnabledChange: (ReminderKind, Boolean) -> Unit = { _, _ -> },
     onEditReminderTime: (ReminderKind) -> Unit = {},
@@ -151,13 +212,35 @@ fun SettingsScreen(
             )
         }
 
+        AppearanceCard(
+            state = state,
+            onSelectTheme = onSelectTheme,
+            modifier = Modifier.padding(top = 16.dp),
+        )
+
+        SemestersCard(
+            state = state,
+            onEditSemester = onEditSemester,
+            onNewSemester = onNewSemester,
+            onSwitchSemester = onSwitchSemester,
+            onRequestDeleteSemester = onRequestDeleteSemester,
+            modifier = Modifier.padding(top = 18.dp),
+        )
+
+        BackupCard(
+            state = state,
+            onExportBackup = onExportBackup,
+            onRestoreBackup = onRestoreBackup,
+            modifier = Modifier.padding(top = 18.dp),
+        )
+
         RemindersCard(
             state = state,
             onEnableReminders = onEnableReminders,
             onReminderEnabledChange = onReminderEnabledChange,
             onEditReminderTime = onEditReminderTime,
             onOpenNotificationSettings = onOpenNotificationSettings,
-            modifier = Modifier.padding(top = 16.dp),
+            modifier = Modifier.padding(top = 18.dp),
         )
 
         WidgetCard(
@@ -165,14 +248,310 @@ fun SettingsScreen(
             onAddWidget = onAddWidget,
             modifier = Modifier.padding(top = 18.dp),
         )
+    }
+}
 
+@Composable
+private fun AppearanceCard(
+    state: SettingsUiState,
+    onSelectTheme: (ThemeMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = AttBotTheme.colors
+    val type = AttBotType.current
+    SketchCard(
+        modifier = modifier.fillMaxWidth(),
+        fill = colors.paperRaised,
+        cornerRadius = 24.dp,
+        seed = 51,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SectionIcon(
+                icon = AttBotIcons.Sparkle,
+                fill = colors.purple,
+                seed = 52,
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = "Appearance",
+                style = type.titleLarge,
+                color = colors.ink,
+                modifier = Modifier.weight(1f),
+            )
+        }
         Text(
-            text = "More settings — semester editing, weekly timetable, theme override and " +
-                "backup/restore — arrive in the next phase.",
+            text = "Choose warm cream paper, charcoal dark paper, or follow your phone.",
             style = type.bodySmall,
             color = colors.inkMuted,
-            modifier = Modifier.padding(top = 16.dp, start = 2.dp, end = 2.dp),
+            modifier = Modifier.padding(top = 8.dp),
         )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            state.themeOptions.forEachIndexed { index, option ->
+                SketchSelectChip(
+                    text = option.label,
+                    selected = option.selected,
+                    onClick = { onSelectTheme(option.mode) },
+                    accent = colors.purple,
+                    modifier = Modifier.weight(1f),
+                    seed = 53 + index,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SemestersCard(
+    state: SettingsUiState,
+    onEditSemester: () -> Unit,
+    onNewSemester: () -> Unit,
+    onSwitchSemester: (Long) -> Unit,
+    onRequestDeleteSemester: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = AttBotTheme.colors
+    val type = AttBotType.current
+    SketchCard(
+        modifier = modifier.fillMaxWidth(),
+        fill = colors.paperRaised,
+        cornerRadius = 24.dp,
+        seed = 61,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SectionIcon(
+                icon = AttBotIcons.Calendar,
+                fill = colors.blue,
+                seed = 62,
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = "Semesters",
+                style = type.titleLarge,
+                color = colors.ink,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Text(
+            text = state.semesterTitle,
+            style = type.titleMedium,
+            color = colors.ink,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+        if (state.semesterRangeText.isNotEmpty()) {
+            Text(
+                text = state.semesterRangeText,
+                style = type.bodySmall,
+                color = colors.inkMuted,
+                modifier = Modifier.padding(top = 1.dp),
+            )
+        }
+        Text(
+            text = state.openingTotalsText,
+            style = type.bodySmall,
+            color = colors.inkMuted,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SketchButton(
+                text = "Edit semester",
+                onClick = onEditSemester,
+                icon = AttBotIcons.Pencil,
+                containerColor = colors.blue,
+                seed = 63,
+                modifier = Modifier.weight(1f),
+            )
+            SketchButton(
+                text = "New semester",
+                onClick = onNewSemester,
+                containerColor = colors.paperRaised,
+                contentColor = colors.ink,
+                seed = 64,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        if (state.semesters.isNotEmpty()) {
+            SketchDivider(
+                modifier = Modifier.padding(top = 14.dp, bottom = 6.dp),
+                seed = 65,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                state.semesters.forEachIndexed { index, row ->
+                    SemesterListRow(
+                        row = row,
+                        onSwitch = { onSwitchSemester(row.id) },
+                        onDelete = { onRequestDeleteSemester(row.id) },
+                        seed = 66 + index,
+                    )
+                }
+            }
+        }
+
+        state.semesterMessage?.let { message ->
+            Text(
+                text = message,
+                style = type.bodySmall,
+                color = if (state.semesterMessageIsError) colors.statusRedText else colors.statusGreenText,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SemesterListRow(
+    row: SemesterRowUi,
+    onSwitch: () -> Unit,
+    onDelete: () -> Unit,
+    seed: Int,
+) {
+    val colors = AttBotTheme.colors
+    val type = AttBotType.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .sketchyBackground(
+                fill = if (row.isActive) colors.blueSoft else colors.paperSunken,
+                outline = colors.ink,
+                shadow = colors.shadow.copy(alpha = 0.55f),
+                cornerRadius = 14.dp,
+                outlineWidth = 1.5.dp,
+                shadowX = 1.6.dp,
+                shadowY = 2.dp,
+                jitter = 0.5.dp,
+                seed = seed,
+                doubleStroke = false,
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = row.name, style = type.titleMedium, color = colors.ink)
+            Text(text = row.dateRangeText, style = type.bodySmall, color = colors.inkMuted)
+        }
+        Spacer(Modifier.width(8.dp))
+        if (row.isActive) {
+            StickerChip(
+                text = row.statusChip,
+                containerColor = colors.greenSoft,
+                contentColor = colors.statusGreenText,
+                seed = seed + 20,
+                shadow = false,
+            )
+        } else {
+            SketchButton(
+                text = "Switch",
+                onClick = onSwitch,
+                containerColor = colors.yellow,
+                horizontalPadding = 12.dp,
+                seed = seed + 20,
+            )
+        }
+        if (row.canDelete) {
+            Spacer(Modifier.width(6.dp))
+            SketchIconButton(
+                icon = AttBotIcons.Close,
+                contentDescription = row.deleteContentDescription,
+                onClick = onDelete,
+                containerColor = colors.coralSoft,
+                contentColor = colors.statusRedText,
+                seed = seed + 40,
+                modifier = Modifier.size(40.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BackupCard(
+    state: SettingsUiState,
+    onExportBackup: () -> Unit,
+    onRestoreBackup: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = AttBotTheme.colors
+    val type = AttBotType.current
+    SketchCard(
+        modifier = modifier.fillMaxWidth(),
+        fill = colors.paperRaised,
+        cornerRadius = 24.dp,
+        seed = 101,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SectionIcon(
+                icon = AttBotIcons.Shield,
+                fill = colors.green,
+                seed = 102,
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = "Backup & restore",
+                style = type.titleLarge,
+                color = colors.ink,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Text(
+            text = "Save a local JSON snapshot of every semester, mark, holiday toggle, and setting. " +
+                "Restoring replaces all current data.",
+            style = type.bodySmall,
+            color = colors.inkMuted,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SketchButton(
+                text = if (state.backupBusy) "Working..." else "Export backup",
+                onClick = onExportBackup,
+                enabled = !state.backupBusy,
+                containerColor = colors.green,
+                seed = 103,
+                modifier = Modifier.weight(1f),
+            )
+            SketchButton(
+                text = "Restore backup",
+                onClick = onRestoreBackup,
+                enabled = !state.backupBusy,
+                containerColor = colors.paperRaised,
+                contentColor = colors.ink,
+                seed = 104,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        state.backupMessage?.let { message ->
+            Text(
+                text = message,
+                style = type.bodySmall,
+                color = if (state.backupMessageIsError) colors.statusRedText else colors.statusGreenText,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+        }
     }
 }
 
@@ -393,8 +772,8 @@ private fun WidgetCard(
             )
         }
         Text(
-            text = "A small ring gauge, with ✓ / ✗ stickers to mark today without opening the " +
-                "app. After marking, tap the pencil to edit.",
+            text = "A hand-drawn paper gauge with Present (robot) and Absent (bench) buttons to " +
+                "mark today without opening the app. After marking, tap the pencil to edit.",
             style = type.bodyMedium,
             color = colors.inkMuted,
             modifier = Modifier.padding(top = 10.dp),
@@ -533,6 +912,361 @@ private fun TimeChip(
             modifier = Modifier.size(14.dp),
         )
         Text(text = timeText, style = type.labelMedium, color = colors.ink)
+    }
+}
+
+/** Dialog for creating a semester or editing the active semester's metadata and opening totals. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SemesterEditorDialog(
+    editor: SemesterEditorUi,
+    onEvent: (SemesterEditorEvent) -> Unit,
+) {
+    val colors = AttBotTheme.colors
+    val type = AttBotType.current
+    Dialog(
+        onDismissRequest = { onEvent(SemesterEditorEvent.Dismiss) },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            SketchCard(
+                modifier = Modifier.fillMaxWidth(),
+                fill = colors.paperRaised,
+                cornerRadius = 24.dp,
+                seed = 311,
+                contentPadding = PaddingValues(18.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(text = editor.title, style = type.titleLarge, color = colors.ink)
+                    editor.trackingModeSummary?.let { modeText ->
+                        Text(
+                            text = modeText,
+                            style = type.bodySmall,
+                            color = colors.inkMuted,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+
+                    SketchTextField(
+                        label = "Semester name",
+                        value = editor.name,
+                        onValueChange = { onEvent(SemesterEditorEvent.NameChanged(it)) },
+                        placeholder = "Semester 1",
+                        seed = 312,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SketchTextField(
+                            label = "Start date",
+                            value = editor.startDate,
+                            onValueChange = { onEvent(SemesterEditorEvent.StartChanged(it)) },
+                            placeholder = "YYYY-MM-DD",
+                            seed = 313,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SketchTextField(
+                            label = "End date",
+                            value = editor.endDate,
+                            onValueChange = { onEvent(SemesterEditorEvent.EndChanged(it)) },
+                            placeholder = "YYYY-MM-DD",
+                            seed = 314,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    SketchTextField(
+                        label = "Target (%)",
+                        value = editor.target,
+                        onValueChange = { onEvent(SemesterEditorEvent.TargetChanged(it)) },
+                        placeholder = "75",
+                        keyboardType = KeyboardType.Decimal,
+                        seed = 315,
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
+
+                    Text(
+                        text = "Opening base (${editor.unitLabel})",
+                        style = type.labelMedium,
+                        color = colors.inkMuted,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                    Text(
+                        text = "Only base totals are editable; final totals are computed with your Calendar marks.",
+                        style = type.bodySmall,
+                        color = colors.inkMuted,
+                        modifier = Modifier.padding(top = 1.dp),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SketchTextField(
+                            label = "Attended",
+                            value = editor.attended,
+                            onValueChange = { onEvent(SemesterEditorEvent.AttendedChanged(it)) },
+                            keyboardType = KeyboardType.Number,
+                            seed = 316,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SketchTextField(
+                            label = "Conducted",
+                            value = editor.conducted,
+                            onValueChange = { onEvent(SemesterEditorEvent.ConductedChanged(it)) },
+                            keyboardType = KeyboardType.Number,
+                            seed = 317,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    editor.breakdownText?.let { breakdown ->
+                        Text(
+                            text = breakdown,
+                            style = type.bodySmall,
+                            color = colors.ink,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+
+                    Text(
+                        text = "Working days",
+                        style = type.labelMedium,
+                        color = colors.inkMuted,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        DayOfWeek.entries.forEachIndexed { index, day ->
+                            SketchSelectChip(
+                                text = SettingsStateFactory.dayShortLabel(day),
+                                selected = day in editor.workingDays,
+                                onClick = { onEvent(SemesterEditorEvent.WorkingDayToggled(day)) },
+                                accent = colors.blue,
+                                seed = 320 + index,
+                            )
+                        }
+                    }
+
+                    if (editor.warnings.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier.padding(top = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            editor.warnings.forEach { warning ->
+                                Text(
+                                    text = warning,
+                                    style = type.bodySmall,
+                                    color = colors.statusAmberText,
+                                )
+                            }
+                        }
+                    }
+
+                    if (editor.errors.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier.padding(top = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            editor.errors.forEach { error ->
+                                Text(
+                                    text = error,
+                                    style = type.bodySmall,
+                                    color = colors.statusRedText,
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        SketchButton(
+                            text = "Cancel",
+                            onClick = { onEvent(SemesterEditorEvent.Dismiss) },
+                            enabled = !editor.isSaving,
+                            icon = AttBotIcons.Close,
+                            containerColor = colors.paperRaised,
+                            contentColor = colors.ink,
+                            seed = 330,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SketchButton(
+                            text = if (editor.isSaving) "Saving..." else "Save",
+                            onClick = { onEvent(SemesterEditorEvent.Save) },
+                            enabled = !editor.isSaving,
+                            icon = AttBotIcons.Check,
+                            containerColor = colors.blue,
+                            seed = 331,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Confirmation dialog shown after decoding a backup file and before replacing local data. */
+@Composable
+internal fun RestoreConfirmDialog(
+    preview: RestorePreviewUi,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = AttBotTheme.colors
+    val type = AttBotType.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            SketchCard(
+                modifier = Modifier.fillMaxWidth(),
+                fill = colors.paperRaised,
+                cornerRadius = 24.dp,
+                seed = 341,
+                contentPadding = PaddingValues(18.dp),
+            ) {
+                Text(text = "Restore backup?", style = type.titleLarge, color = colors.ink)
+                Text(
+                    text = preview.fileName,
+                    style = type.titleMedium,
+                    color = colors.ink,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Text(
+                    text = preview.exportedAtText,
+                    style = type.bodySmall,
+                    color = colors.inkMuted,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                Text(
+                    text = preview.summaryText,
+                    style = type.bodyMedium,
+                    color = colors.ink,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+                Text(
+                    text = preview.warning,
+                    style = type.bodySmall,
+                    color = colors.statusRedText,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SketchButton(
+                        text = "Cancel",
+                        onClick = onDismiss,
+                        icon = AttBotIcons.Close,
+                        containerColor = colors.paperRaised,
+                        contentColor = colors.ink,
+                        seed = 342,
+                        modifier = Modifier.weight(1f),
+                    )
+                    SketchButton(
+                        text = "Restore",
+                        onClick = onConfirm,
+                        icon = AttBotIcons.Check,
+                        containerColor = colors.coral,
+                        seed = 343,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Confirmation dialog before deleting a semester and its records. */
+@Composable
+internal fun DeleteSemesterConfirmDialog(
+    confirm: DeleteSemesterConfirmUi,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = AttBotTheme.colors
+    val type = AttBotType.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            SketchCard(
+                modifier = Modifier.fillMaxWidth(),
+                fill = colors.paperRaised,
+                cornerRadius = 24.dp,
+                seed = 351,
+                contentPadding = PaddingValues(18.dp),
+            ) {
+                Text(text = "Delete semester?", style = type.titleLarge, color = colors.ink)
+                Text(
+                    text = confirm.warning,
+                    style = type.bodyMedium,
+                    color = colors.inkMuted,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SketchButton(
+                        text = "Cancel",
+                        onClick = onDismiss,
+                        icon = AttBotIcons.Close,
+                        containerColor = colors.paperRaised,
+                        contentColor = colors.ink,
+                        seed = 352,
+                        modifier = Modifier.weight(1f),
+                    )
+                    SketchButton(
+                        text = "Delete",
+                        onClick = onConfirm,
+                        icon = AttBotIcons.Close,
+                        containerColor = colors.coral,
+                        seed = 353,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
     }
 }
 

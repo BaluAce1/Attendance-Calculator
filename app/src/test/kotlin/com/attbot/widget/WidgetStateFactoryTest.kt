@@ -95,6 +95,7 @@ class WidgetStateFactoryTest {
         assertEquals("75%", state.percentText)
         assertEquals("Attendance 75.00%", state.gaugeDescription)
         assertEquals(0.75f, state.gaugeFraction, 0.0001f)
+        assertEquals(0.75f, state.targetFraction, 0.0001f)
         // Exactly at target is the "at risk" band in the engine.
         assertEquals(AttendanceLevel.AMBER, state.level)
         assertEquals("30 / 40", state.countsText)
@@ -205,6 +206,21 @@ class WidgetStateFactoryTest {
         assertEquals("65.38%", withHistory.percentText)
         assertEquals("▼ -8.53%", withHistory.deltaText)
         assertEquals(WidgetDeltaTone.LOSS, withHistory.deltaTone)
+    }
+
+    @Test
+    fun `already included day is inert on the widget without quick actions delta or edit`() {
+        val state = build(
+            records = listOf(AttendanceRecord.alreadyIncluded(7L, today, now)),
+        )
+        assertEquals(WidgetTodayState.NONE, state.todayState)
+        assertNull(state.actionSemesterId)
+        assertNull(state.actionDateEpochDay)
+        assertNull(state.deltaText)
+        assertNull(state.deltaTone)
+        // The opening totals stay untouched: same gauge, same counts.
+        assertEquals("75%", state.percentText)
+        assertEquals("30 / 40", state.countsText)
     }
 
     @Test

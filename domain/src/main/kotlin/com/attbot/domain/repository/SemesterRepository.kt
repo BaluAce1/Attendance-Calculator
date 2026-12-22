@@ -19,11 +19,20 @@ interface SemesterRepository {
 
     suspend fun getActiveSemester(): Semester?
 
+    /** All semesters (active first, then most recently created). Used by Settings and backups. */
+    suspend fun getSemesters(): List<Semester>
+
     /**
      * Atomically deactivates any currently active semester, inserts [semester] as active and
      * returns its new id. Keeps the "one active semester" invariant inside a transaction.
      */
     suspend fun createActiveSemester(semester: Semester): Long
+
+    /**
+     * Makes an existing semester the single active one (used when switching semesters in
+     * Settings). Deactivates every other semester inside the same transaction.
+     */
+    suspend fun activateSemester(semesterId: Long)
 
     /** Updates an existing semester (configuration edits). */
     suspend fun updateSemester(semester: Semester)

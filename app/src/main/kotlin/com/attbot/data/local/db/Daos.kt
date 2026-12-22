@@ -33,8 +33,15 @@ interface SemesterDao {
     @Query("UPDATE semesters SET isActive = 0 WHERE id = :id")
     suspend fun deactivate(id: Long)
 
+    @Query("UPDATE semesters SET isActive = 1 WHERE id = :id")
+    suspend fun activate(id: Long)
+
     @Query("DELETE FROM semesters WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    /** Used by backup restore only; cascades to records, timetable and cached summaries. */
+    @Query("DELETE FROM semesters")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -106,6 +113,10 @@ interface HolidayDao {
 
     @Query("DELETE FROM holidays WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    /** Used by backup restore only; bundled rows are re-seeded on the next app start. */
+    @Query("DELETE FROM holidays")
+    suspend fun deleteAll()
 }
 
 @Dao

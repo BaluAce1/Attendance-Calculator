@@ -11,6 +11,7 @@ import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 @Singleton
@@ -31,6 +32,9 @@ class RoomSemesterRepository @Inject constructor(
 
     override suspend fun getActiveSemester(): Semester? = dao.getActive()?.toDomain()
 
+    override suspend fun getSemesters(): List<Semester> =
+        dao.observeAll().first().map { it.toDomain() }
+
     override suspend fun createActiveSemester(semester: Semester): Long =
         db.withTransaction {
             dao.deactivateAll()
@@ -39,6 +43,14 @@ class RoomSemesterRepository @Inject constructor(
             summaryCache.recompute(newId)
             newId
         }
+
+    override suspend fun activateSemester(semesterId: Long) {
+        db.withTransaction {
+            dao.deactivateAll()
+            dao.activate(semesterId)
+            summaryCache.recompute(semesterId)
+        }
+    }
 
     override suspend fun updateSemester(semester: Semester) {
         db.withTransaction {

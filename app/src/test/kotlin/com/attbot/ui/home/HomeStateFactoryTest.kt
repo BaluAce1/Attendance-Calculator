@@ -391,4 +391,62 @@ class HomeStateFactoryTest {
         assertTrue(otherDay.today.enabled)
         assertEquals("How was today?", otherDay.today.headline)
     }
+
+    @Test
+    fun `already included choice appears only with opening conducted totals`() {
+        val day = LocalDate.of(2026, 1, 12) // Monday, conducted
+        val withoutOpening = stateFor(testSemester(), today = day)
+        assertTrue(withoutOpening.today.enabled)
+        assertFalse(withoutOpening.today.marked)
+        assertFalse(withoutOpening.today.canMarkAlreadyIncluded)
+        assertFalse(withoutOpening.today.isAlreadyIncluded)
+
+        val withOpening = stateFor(
+            testSemester(openingAttended = 10, openingConducted = 20),
+            today = day,
+        )
+        assertTrue(withOpening.today.canMarkAlreadyIncluded)
+        assertFalse(withOpening.today.isAlreadyIncluded)
+        assertFalse(withOpening.today.marked)
+        assertEquals("How was today?", withOpening.today.headline)
+        // The option is not offered on a non-conducted day even with opening totals.
+        val sunday = stateFor(
+            testSemester(openingAttended = 10, openingConducted = 20),
+            today = LocalDate.of(2026, 1, 11),
+        )
+        assertFalse(sunday.today.canMarkAlreadyIncluded)
+    }
+
+    @Test
+    fun `already included marker marks today without changing totals and skips to next class`() {
+        val day = LocalDate.of(2026, 1, 12) // Monday, conducted
+        val semester = testSemester(openingAttended = 10, openingConducted = 20)
+        val state = stateFor(
+            semester,
+            records = listOf(AttendanceRecord.alreadyIncluded(1L, day, now)),
+            today = day,
+        )
+        assertTrue(state.today.enabled)
+        assertTrue(state.today.marked)
+        assertTrue(state.today.isAlreadyIncluded)
+        assertFalse(state.today.canMarkAlreadyIncluded)
+        assertEquals("Already included in your opening totals.", state.today.headline)
+        assertEquals("Next class: Tue, 13 Jan · 6 periods", state.today.detail)
+        // Opening totals stay untouched: the marker carries no counted periods.
+        assertEquals("50.00%", state.percentText)
+        assertEquals("10 / 20 periods attended", state.attendedLine)
+        assertEquals("0 periods", state.canMiss.value)
+
+        // A leftover marker on a non-conducted day is inert.
+        val sunday = LocalDate.of(2026, 1, 11)
+        val inert = stateFor(
+            semester,
+            records = listOf(AttendanceRecord.alreadyIncluded(1L, sunday, now)),
+            today = sunday,
+        )
+        assertFalse(inert.today.enabled)
+        assertFalse(inert.today.marked)
+        assertFalse(inert.today.isAlreadyIncluded)
+        assertEquals("No classes today — enjoy the break.", inert.today.headline)
+    }
 }

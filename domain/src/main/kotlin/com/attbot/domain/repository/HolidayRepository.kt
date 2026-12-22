@@ -18,6 +18,12 @@ interface HolidayRepository {
     fun observeHolidays(stateCode: String?): Flow<List<Holiday>>
 
     /**
+     * Every stored holiday row (national + every state + custom, enabled and disabled). Used by
+     * backups so restoring keeps the user's per-holiday toggles even after changing state.
+     */
+    suspend fun getAllHolidays(): List<Holiday>
+
+    /**
      * Dates of *enabled* holidays that apply to [stateCode]. This is exactly the set passed to
      * [com.attbot.domain.calculator.AttendanceEngine.computeSummary].
      */

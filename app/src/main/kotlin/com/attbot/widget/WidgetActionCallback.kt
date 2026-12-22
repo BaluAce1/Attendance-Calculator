@@ -9,9 +9,10 @@ import com.attbot.di.AttBotEntryPoint
 import dagger.hilt.android.EntryPointAccessors
 
 /**
- * Glance callback for the widget's Present / Absent / No class stickers. Runs in the Glance
- * session (background) and writes through the same [com.attbot.actions.TodayActionHandler] as
- * reminder notifications, then redraws all widgets from the fresh state.
+ * Glance callback for the widget's Present / Absent buttons. Runs in the Glance action receiver
+ * (background) and writes through the same [com.attbot.actions.TodayActionHandler] as reminder
+ * notifications, then refreshes every placed widget from the fresh state. There is deliberately
+ * no "No class" action on the widget.
  */
 class WidgetActionCallback : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {

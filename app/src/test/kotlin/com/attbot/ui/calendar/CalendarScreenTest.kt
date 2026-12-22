@@ -263,6 +263,50 @@ class CalendarScreenTest {
     }
 
     @Test
+    fun alreadyIncludedDayShowsNeutralPurpleCardWithClearOnly() {
+        val marker = AttendanceRecord.alreadyIncluded(1L, today, now)
+        val calls = mutableListOf<String>()
+        setCalendar(
+            state = state(records = baseRecords + marker, selectedDate = today),
+            actions = Actions(
+                onMarkPresent = { calls += "present" },
+                onMarkAbsent = { calls += "absent" },
+                onEditDay = { calls += "edit" },
+                onClearDay = { calls += "clear" },
+            ),
+        )
+        composeRule
+            .onNodeWithContentDescription("Mon, 12 Jan 2026, Today, Already included")
+            .assertExists()
+        composeRule.onNodeWithText("Monday, 12 January 2026").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("In your opening totals").assertExists()
+        composeRule
+            .onNodeWithText(
+                "AttBot doesn't know if you were present or absent. This day is already in your setup totals.",
+            )
+            .assertExists()
+        // Badge + legend swatch both say "Already included".
+        composeRule.onAllNodesWithText("Already included").assertCountEquals(2)
+        composeRule.onNodeWithText("Clear mark").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Clear selected day mark").performClick()
+
+        // Already-included days never offer Present/Absent/Edit, but overrides stay available.
+        listOf(
+            "Mark selected day present",
+            "Mark selected day absent",
+            "Edit selected day",
+        ).forEach { description ->
+            composeRule.onNodeWithContentDescription(description).assertDoesNotExist()
+        }
+        composeRule.onNodeWithContentDescription("Mark selected day no class")
+            .performScrollTo()
+            .assertExists()
+        composeRule.onNodeWithContentDescription("Mark selected day holiday").assertExists()
+        composeRule.waitForIdle()
+        assertEquals(listOf("clear"), calls)
+    }
+
+    @Test
     fun holidaySelectedHidesInapplicableActions() {
         setCalendar(state = state(selectedDate = LocalDate.of(2026, 1, 26)))
         composeRule.onNodeWithText("Monday, 26 January 2026").performScrollTo().assertIsDisplayed()

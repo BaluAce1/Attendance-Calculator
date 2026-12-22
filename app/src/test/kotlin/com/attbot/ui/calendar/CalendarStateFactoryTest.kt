@@ -443,6 +443,59 @@ class CalendarStateFactoryTest {
     }
 
     @Test
+    fun `already included marker uses neutral purple state with clear only`() {
+        val marker = AttendanceRecord.alreadyIncluded(1L, today, now)
+        val state = build(records = listOf(marker), selectedDate = today)
+        val cell = state.day(today)
+        assertEquals(CalendarTone.ALREADY_INCLUDED, cell.tone)
+        assertTrue(cell.contentDescription.endsWith("Already included"))
+
+        val selected = state.selectedDay
+        assertEquals("Already included", selected.badge)
+        assertEquals("In your opening totals", selected.headline)
+        assertEquals(
+            "AttBot doesn't know if you were present or absent. This day is already in your setup totals.",
+            selected.detail,
+        )
+        assertEquals(CalendarTone.ALREADY_INCLUDED, selected.tone)
+        assertFalse(selected.isMarked)
+        assertTrue(selected.isAlreadyIncluded)
+        assertFalse(selected.canMarkAttendance)
+        assertFalse(selected.canEditPeriods)
+        assertTrue(selected.canClear)
+        assertTrue(selected.canOverrideNoClass)
+        assertTrue(selected.canOverrideHoliday)
+        assertFalse(selected.isFuture)
+
+        // Past already-included days behave identically: no Present/Absent/Edit, only clear.
+        val past = LocalDate.of(2026, 1, 6)
+        val pastSelected = build(
+            records = listOf(AttendanceRecord.alreadyIncluded(1L, past, now)),
+            selectedDate = past,
+        ).selectedDay
+        assertEquals("Already included", pastSelected.badge)
+        assertEquals(CalendarTone.ALREADY_INCLUDED, pastSelected.tone)
+        assertFalse(pastSelected.isMarked)
+        assertTrue(pastSelected.isAlreadyIncluded)
+        assertFalse(pastSelected.canMarkAttendance)
+        assertFalse(pastSelected.canEditPeriods)
+        assertTrue(pastSelected.canClear)
+
+        // An enabled holiday still wins for display (the leftover marker is inert) and is clearable.
+        val holidayDate = LocalDate.of(2026, 1, 9)
+        val holidayState = build(
+            records = listOf(AttendanceRecord.alreadyIncluded(1L, holidayDate, now)),
+            holidays = listOf(holiday(id = "test-holiday-2026-01-09", date = holidayDate)),
+            selectedDate = holidayDate,
+        ).selectedDay
+        assertEquals(CalendarTone.HOLIDAY, holidayState.tone)
+        assertFalse(holidayState.isAlreadyIncluded)
+        assertFalse(holidayState.isMarked)
+        assertFalse(holidayState.canMarkAttendance)
+        assertTrue(holidayState.canClear)
+    }
+
+    @Test
     fun `non working days and dates outside the semester are read only unless a record exists`() {
         val sunday = LocalDate.of(2026, 1, 11)
         val sundayState = build(selectedDate = sunday).selectedDay

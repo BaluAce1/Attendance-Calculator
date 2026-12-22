@@ -43,6 +43,8 @@ data class WidgetUiState(
     val hasData: Boolean,
     /** 0f..1f sweep for the small ring gauge, based on the rounded percentage shown inside it. */
     val gaugeFraction: Float,
+    /** 0f..1f position of the target-percentage pin on the ring. */
+    val targetFraction: Float,
     /** Trimmed percentage shown inside the gauge, e.g. `"75%"` or `"75.25%"`. */
     val percentText: String,
     /** Spoken label for the gauge, e.g. `"Attendance 75.00%"`. */
@@ -79,6 +81,7 @@ object WidgetStateFactory {
                 hasSemester = false,
                 hasData = false,
                 gaugeFraction = 0f,
+                targetFraction = 0f,
                 percentText = "",
                 gaugeDescription = "",
                 level = AttendanceLevel.RED,
@@ -136,6 +139,7 @@ object WidgetStateFactory {
             hasSemester = true,
             hasData = hasData,
             gaugeFraction = if (hasData) (roundedPercent / 100.0).coerceIn(0.0, 1.0).toFloat() else 0f,
+            targetFraction = (summary.targetPercent / 100.0).coerceIn(0.0, 1.0).toFloat(),
             percentText = "${PercentFormatter.formatTrimmed(roundedPercent)}%",
             gaugeDescription = if (hasData) {
                 "Attendance ${PercentFormatter.formatPercent(roundedPercent)}%"

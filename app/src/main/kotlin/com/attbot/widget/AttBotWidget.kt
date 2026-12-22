@@ -2,16 +2,21 @@ package com.attbot.widget
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.datastore.preferences.core.Preferences
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
+import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
@@ -19,22 +24,26 @@ import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
-import androidx.glance.appwidget.background
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.state.updateAppWidgetState
+import androidx.glance.background
+import androidx.glance.currentState
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
+import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
-import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.semantics.contentDescription
 import androidx.glance.semantics.semantics
+import androidx.glance.text.FontFamily
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
@@ -43,9 +52,11 @@ import androidx.glance.unit.ColorProvider
 import com.attbot.MainActivity
 import com.attbot.R
 import com.attbot.actions.TodayMarkKind
+import com.attbot.core.designsystem.theme.DarkAttBotColors
+import com.attbot.core.designsystem.theme.LightAttBotColors
 import com.attbot.di.AttBotEntryPoint
-import com.attbot.domain.model.AttendanceLevel
 import dagger.hilt.android.EntryPointAccessors
+import kotlin.math.roundToInt
 
 /** Action-parameter keys shared by the widget buttons and [WidgetActionCallback]. */
 object WidgetActionKeys {
@@ -55,14 +66,13 @@ object WidgetActionKeys {
 }
 
 /**
- * AttBot's home-screen widget (Glance), drawn in the same paper + ink notebook palette as the app.
- *
- * Pictorial layout: a small ring gauge on the left; on the right two big green ✓ / coral ✗
- * stickers on a conducted, still-unmarked day. Tapping one marks today in place, after which the
- * widget locks: the chosen mark stays as a stamped symbol, the delta from the old percentage
- * appears under the gauge, and a small pencil opens the app directly on today's edit dialog. The
- * rest of the widget always opens the app. Weekends, holidays and no-class days show the gauge
- * only (there is no "No class" action on the widget).
+ * AttBot's home-screen widget (Glance), drawn in the same paper + pencil notebook style as the
+ * app: a ruled notebook page with a red margin rule, a centred hand-drawn 270° gauge with target
+ * pin, and, on an unmarked conducted day, two sketch-sticker buttons — a little robot raising its
+ * hand for Present and an empty dotted-outline bench for Absent. Tapping either marks today in
+ * place; afterwards the widget locks: the chosen mark becomes a static stamp, the percentage delta
+ * appears under the gauge, and a pencil chip opens the app directly on today's edit dialog. The
+ * rest of the widget opens the app. There is deliberately no "No class" action on the widget.
  */
 class AttBotWidget : GlanceAppWidget() {
 
@@ -74,8 +84,16 @@ class AttBotWidget : GlanceAppWidget() {
             AttBotEntryPoint::class.java,
         ).widgetStateLoader()
         val state = loader.load()
+        // Persist the fresh snapshot before composing. An already-running session is refreshed by
+        // update() via a state-change event, so the content reads the live state through
+        // currentState<Preferences>() and recomposes as soon as the data changes.
+        updateAppWidgetState(context, id) { preferences ->
+            WidgetStateCodec.write(preferences, state)
+        }
         provideContent {
-            AttBotWidgetContent(state)
+            val preferences = currentState<Preferences>()
+            val current = WidgetStateCodec.read(preferences) ?: state
+            AttBotWidgetContent(current)
         }
     }
 }
@@ -83,13 +101,23 @@ class AttBotWidget : GlanceAppWidget() {
 /** Pure layout for [WidgetUiState]; all text and numbers are pre-computed by the factory. */
 @Composable
 internal fun AttBotWidgetContent(state: WidgetUiState) {
+    val context = LocalContext.current
+    val dark = isDark(context)
+    val density = context.resources.displayMetrics.density
+    val size = LocalSize.current
+    val widthPx = widgetDimensionPx(size.width.value, fallbackDp = 280f, density = density)
+    val heightPx = widgetDimensionPx(size.height.value, fallbackDp = 124f, density = density)
+    val paper = remember(dark, widthPx, heightPx, density) {
+        WidgetArtRenderer.renderNotebookBackground(dark, widthPx, heightPx, density)
+    }
+
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(day = PaperDay, night = PaperNight)
+            .background(imageProvider = ImageProvider(paper), contentScale = ContentScale.FillBounds)
             .cornerRadius(22.dp)
             .clickable(actionStartActivity<MainActivity>())
-            .padding(10.dp),
+            .padding(8.dp),
     ) {
         if (state.emptyMessage != null) {
             Box(
@@ -99,9 +127,10 @@ internal fun AttBotWidgetContent(state: WidgetUiState) {
                 Text(
                     text = state.emptyMessage,
                     style = TextStyle(
-                        color = DayNight(InkDay, InkNight),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
+                        color = InkColor,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = HandFont,
                         textAlign = TextAlign.Center,
                     ),
                     maxLines = 3,
@@ -110,47 +139,76 @@ internal fun AttBotWidgetContent(state: WidgetUiState) {
             return@Box
         }
 
-        Row(
-            modifier = GlanceModifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GaugeColumn(state = state)
-            Spacer(modifier = GlanceModifier.width(8.dp))
-            Box(
-                modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
+        when (state.todayState) {
+            WidgetTodayState.NONE -> Box(
+                modifier = GlanceModifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) {
-                when (state.todayState) {
-                    WidgetTodayState.QUICK_ACTIONS -> WidgetQuickActions(
-                        semesterId = state.actionSemesterId,
-                        dateEpochDay = state.actionDateEpochDay,
-                    )
-
-                    WidgetTodayState.LOCKED_PRESENT -> WidgetLockedToday(present = true)
-                    WidgetTodayState.LOCKED_ABSENT -> WidgetLockedToday(present = false)
-                    WidgetTodayState.NONE -> Box(modifier = GlanceModifier.fillMaxSize()) {}
-                }
+                GaugeCenter(state)
             }
+
+            WidgetTodayState.QUICK_ACTIONS -> Row(
+                modifier = GlanceModifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                widgetIdOrNull(state)?.let { (semesterId, dateEpochDay) ->
+                    WidgetMarkButton(
+                        label = "Present",
+                        markKind = TodayMarkKind.PRESENT,
+                        semesterId = semesterId,
+                        dateEpochDay = dateEpochDay,
+                        fill = LightAttBotColors.greenSoft to DarkAttBotColors.greenSoft,
+                        seed = 41,
+                        modifier = GlanceModifier.defaultWeight(),
+                    ) {
+                        RobotIllustration(size = 40.dp)
+                    }
+                    Spacer(modifier = GlanceModifier.width(4.dp))
+                    GaugeCenter(state)
+                    Spacer(modifier = GlanceModifier.width(4.dp))
+                    WidgetMarkButton(
+                        label = "Absent",
+                        markKind = TodayMarkKind.ABSENT,
+                        semesterId = semesterId,
+                        dateEpochDay = dateEpochDay,
+                        fill = LightAttBotColors.coralSoft to DarkAttBotColors.coralSoft,
+                        seed = 42,
+                        modifier = GlanceModifier.defaultWeight(),
+                    ) {
+                        BenchIllustration(size = 40.dp)
+                    }
+                } ?: GaugeCenter(state)
+            }
+
+            WidgetTodayState.LOCKED_PRESENT -> LockedRow(state, present = true)
+            WidgetTodayState.LOCKED_ABSENT -> LockedRow(state, present = false)
         }
     }
 }
 
-/** Small gauge + either the subtle counts (unmarked) or the post-mark delta. */
+private fun widgetIdOrNull(state: WidgetUiState): Pair<Long, Long>? {
+    val semesterId = state.actionSemesterId ?: return null
+    val epochDay = state.actionDateEpochDay ?: return null
+    return semesterId to epochDay
+}
+
+/** Centred gauge with either the pre-mark counts or the post-mark percentage delta below it. */
 @Composable
-private fun GaugeColumn(state: WidgetUiState) {
+private fun GaugeCenter(state: WidgetUiState) {
     Column(
-        modifier = GlanceModifier.width(66.dp),
+        modifier = GlanceModifier.width(82.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         WidgetGauge(
             fraction = state.gaugeFraction,
+            targetFraction = state.targetFraction,
             percentText = state.percentText,
             description = state.gaugeDescription,
             level = state.level,
-            size = 60.dp,
+            size = 72.dp,
         )
-        Spacer(modifier = GlanceModifier.height(2.dp))
+        Spacer(modifier = GlanceModifier.height(1.dp))
         val deltaText = state.deltaText
         val deltaTone = state.deltaTone
         if (deltaText != null && deltaTone != null) {
@@ -160,6 +218,7 @@ private fun GaugeColumn(state: WidgetUiState) {
                     color = deltaColor(deltaTone),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
+                    fontFamily = HandFont,
                     textAlign = TextAlign.Center,
                 ),
                 maxLines = 1,
@@ -168,8 +227,10 @@ private fun GaugeColumn(state: WidgetUiState) {
             Text(
                 text = state.countsText,
                 style = TextStyle(
-                    color = DayNight(MutedDay, MutedNight),
+                    color = MutedColor,
                     fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = HandFont,
                     textAlign = TextAlign.Center,
                 ),
                 maxLines = 1,
@@ -178,49 +239,35 @@ private fun GaugeColumn(state: WidgetUiState) {
     }
 }
 
-/** Two big pictorial stickers: green ✓ Present and coral ✗ Absent. No "No class" action. */
+/** Two sketch-sticker buttons: robot raising its hand (Present) and empty bench (Absent). */
 @Composable
-private fun WidgetQuickActions(semesterId: Long?, dateEpochDay: Long?) {
-    if (semesterId == null || dateEpochDay == null) return
-    Row(
-        modifier = GlanceModifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        WidgetMarkSticker(
-            label = "Present",
-            markKind = TodayMarkKind.PRESENT,
-            iconRes = R.drawable.ic_widget_check,
-            semesterId = semesterId,
-            dateEpochDay = dateEpochDay,
-            fillDay = GreenDay,
-            fillNight = GreenNight,
-            modifier = GlanceModifier.defaultWeight(),
-        )
-        Spacer(modifier = GlanceModifier.width(6.dp))
-        WidgetMarkSticker(
-            label = "Absent",
-            markKind = TodayMarkKind.ABSENT,
-            iconRes = R.drawable.ic_widget_cross,
-            semesterId = semesterId,
-            dateEpochDay = dateEpochDay,
-            fillDay = CoralDay,
-            fillNight = CoralNight,
-            modifier = GlanceModifier.defaultWeight(),
-        )
-    }
-}
-
-@Composable
-private fun WidgetMarkSticker(
+private fun WidgetMarkButton(
     label: String,
     markKind: TodayMarkKind,
-    iconRes: Int,
     semesterId: Long,
     dateEpochDay: Long,
-    fillDay: Color,
-    fillNight: Color,
+    fill: Pair<Color, Color>,
+    seed: Int,
     modifier: GlanceModifier,
+    illustration: @Composable () -> Unit,
 ) {
+    val context = LocalContext.current
+    val dark = isDark(context)
+    val density = context.resources.displayMetrics.density
+    val widthPx = (76f * density).roundToInt().coerceAtLeast(48)
+    val heightPx = (84f * density).roundToInt().coerceAtLeast(48)
+    val background = remember(dark, fill, seed, widthPx, heightPx, density) {
+        WidgetArtRenderer.renderSketchCard(
+            dark = dark,
+            fill = if (dark) fill.second else fill.first,
+            widthPx = widthPx,
+            heightPx = heightPx,
+            density = density,
+            seed = seed,
+            cornerRadiusDp = 16f,
+            outlineDp = 1.8f,
+        )
+    }
     val action = actionRunCallback<WidgetActionCallback>(
         actionParametersOf(
             WidgetActionKeys.MARK_KIND to markKind.name,
@@ -230,30 +277,26 @@ private fun WidgetMarkSticker(
     )
     Box(
         modifier = modifier
-            .height(52.dp)
-            .background(day = fillDay, night = fillNight)
-            .cornerRadius(14.dp)
+            .height(84.dp)
+            .background(imageProvider = ImageProvider(background), contentScale = ContentScale.FillBounds)
             .clickable(action)
-            .semantics { contentDescription = "Mark today $label" },
+            .semantics { contentDescription = "Mark today $label" }
+            .padding(start = 5.dp, end = 7.dp, top = 5.dp, bottom = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Image(
-                provider = ImageProvider(iconRes),
-                contentDescription = null,
-                colorFilter = ColorFilter.tint(DayNight(OnAccentDay, OnAccentNight)),
-                modifier = GlanceModifier.width(20.dp).height(20.dp),
-            )
+            illustration()
             Spacer(modifier = GlanceModifier.height(1.dp))
             Text(
                 text = label,
                 style = TextStyle(
-                    color = DayNight(OnAccentDay, OnAccentNight),
-                    fontSize = 12.sp,
+                    color = InkColor,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
+                    fontFamily = HandFont,
                     textAlign = TextAlign.Center,
                 ),
                 maxLines = 1,
@@ -263,103 +306,188 @@ private fun WidgetMarkSticker(
 }
 
 /**
- * Locked state after marking: the chosen sticker stays as a static stamped symbol and a small
- * pencil opens the app directly on today's edit dialog. The rest of the widget still opens the app.
+ * Locked state after marking: the chosen mark stays as a static stamped sticker and a small
+ * pencil chip opens the app directly on today's edit dialog. The rest still opens the app.
  */
 @Composable
-private fun WidgetLockedToday(present: Boolean) {
-    val context = LocalContext.current
-    val editAction = androidx.glance.appwidget.action.actionStartActivity(
-        Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_TODAY_EDIT),
-        actionParametersOf(),
-    )
+private fun LockedRow(state: WidgetUiState, present: Boolean) {
     Row(
-        modifier = GlanceModifier.fillMaxWidth(),
+        modifier = GlanceModifier.fillMaxSize(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = GlanceModifier
-                .defaultWeight()
-                .height(52.dp)
-                .background(
-                    day = if (present) GreenDay else CoralDay,
-                    night = if (present) GreenNight else CoralNight,
-                )
-                .cornerRadius(14.dp)
-                .semantics {
-                    contentDescription = if (present) "Today marked present" else "Today marked absent"
-                },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalAlignment = Alignment.CenterHorizontally,
+        WidgetLockedStamp(
+            present = present,
+            modifier = GlanceModifier.defaultWeight(),
+        )
+        Spacer(modifier = GlanceModifier.width(4.dp))
+        GaugeCenter(state)
+        Spacer(modifier = GlanceModifier.width(4.dp))
+        Box(
+            modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
+            contentAlignment = Alignment.Center,
         ) {
-            Image(
-                provider = ImageProvider(if (present) R.drawable.ic_widget_check else R.drawable.ic_widget_cross),
-                contentDescription = null,
-                colorFilter = ColorFilter.tint(DayNight(OnAccentDay, OnAccentNight)),
-                modifier = GlanceModifier.width(20.dp).height(20.dp),
-            )
-            Spacer(modifier = GlanceModifier.width(4.dp))
+            WidgetPencilButton()
+        }
+    }
+}
+
+@Composable
+private fun WidgetLockedStamp(present: Boolean, modifier: GlanceModifier) {
+    val context = LocalContext.current
+    val dark = isDark(context)
+    val density = context.resources.displayMetrics.density
+    val fill = if (present) {
+        LightAttBotColors.greenSoft to DarkAttBotColors.greenSoft
+    } else {
+        LightAttBotColors.coralSoft to DarkAttBotColors.coralSoft
+    }
+    val widthPx = (76f * density).roundToInt().coerceAtLeast(48)
+    val heightPx = (84f * density).roundToInt().coerceAtLeast(48)
+    val background = remember(dark, present, widthPx, heightPx, density) {
+        WidgetArtRenderer.renderSketchCard(
+            dark = dark,
+            fill = if (dark) fill.second else fill.first,
+            widthPx = widthPx,
+            heightPx = heightPx,
+            density = density,
+            seed = if (present) 61 else 62,
+            cornerRadiusDp = 16f,
+            outlineDp = 1.8f,
+        )
+    }
+    val label = if (present) "Present" else "Absent"
+    Box(
+        modifier = modifier
+            .height(84.dp)
+            .background(imageProvider = ImageProvider(background), contentScale = ContentScale.FillBounds)
+            .semantics {
+                contentDescription = if (present) "Today marked present" else "Today marked absent"
+            }
+            .padding(start = 5.dp, end = 7.dp, top = 5.dp, bottom = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (present) {
+                RobotIllustration(size = 38.dp)
+            } else {
+                BenchIllustration(size = 38.dp)
+            }
+            Spacer(modifier = GlanceModifier.height(1.dp))
             Text(
-                text = if (present) "Present" else "Absent",
+                text = label,
                 style = TextStyle(
-                    color = DayNight(OnAccentDay, OnAccentNight),
+                    color = InkColor,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
+                    fontFamily = HandFont,
                     textAlign = TextAlign.Center,
                 ),
                 maxLines = 1,
             )
         }
-        Spacer(modifier = GlanceModifier.width(6.dp))
-        Box(
-            modifier = GlanceModifier
-                .width(44.dp)
-                .height(52.dp)
-                .background(day = YellowDay, night = YellowNight)
-                .cornerRadius(14.dp)
-                .clickable(editAction)
-                .semantics { contentDescription = "Edit today" },
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(
-                provider = ImageProvider(R.drawable.ic_widget_pencil),
-                contentDescription = null,
-                colorFilter = ColorFilter.tint(OnAccent),
-                modifier = GlanceModifier.width(20.dp).height(20.dp),
-            )
-        }
     }
 }
+
+@Composable
+private fun WidgetPencilButton() {
+    val context = LocalContext.current
+    val dark = isDark(context)
+    val density = context.resources.displayMetrics.density
+    val editAction = androidx.glance.appwidget.action.actionStartActivity(
+        Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_TODAY_EDIT),
+        actionParametersOf(),
+    )
+    val sizePx = (58f * density).roundToInt().coerceAtLeast(40)
+    val background = remember(dark, sizePx, density) {
+        WidgetArtRenderer.renderSketchCard(
+            dark = dark,
+            fill = if (dark) DarkAttBotColors.yellow else LightAttBotColors.yellow,
+            widthPx = sizePx,
+            heightPx = sizePx,
+            density = density,
+            seed = 53,
+            cornerRadiusDp = 16f,
+            outlineDp = 1.8f,
+        )
+    }
+    Box(
+        modifier = GlanceModifier
+            .size(58.dp)
+            .background(imageProvider = ImageProvider(background), contentScale = ContentScale.FillBounds)
+            .clickable(editAction)
+            .semantics { contentDescription = "Edit today" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            provider = ImageProvider(R.drawable.ic_widget_pencil),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(OnAccentColor),
+            modifier = GlanceModifier.size(22.dp),
+        )
+    }
+}
+
+@Composable
+private fun RobotIllustration(size: Dp) {
+    val context = LocalContext.current
+    val dark = isDark(context)
+    val density = context.resources.displayMetrics.density
+    val sizePx = (size.value * density).roundToInt().coerceAtLeast(32)
+    val bitmap = remember(dark, sizePx, density) {
+        WidgetArtRenderer.renderRobotRaisingHand(dark, sizePx, density)
+    }
+    Image(
+        provider = ImageProvider(bitmap),
+        contentDescription = null,
+        modifier = GlanceModifier.size(size),
+    )
+}
+
+@Composable
+private fun BenchIllustration(size: Dp) {
+    val context = LocalContext.current
+    val dark = isDark(context)
+    val density = context.resources.displayMetrics.density
+    val sizePx = (size.value * density).roundToInt().coerceAtLeast(32)
+    val bitmap = remember(dark, sizePx, density) {
+        WidgetArtRenderer.renderEmptyBench(dark, sizePx, density)
+    }
+    Image(
+        provider = ImageProvider(bitmap),
+        contentDescription = null,
+        modifier = GlanceModifier.size(size),
+    )
+}
+
+private fun isDark(context: Context): Boolean =
+    (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+        Configuration.UI_MODE_NIGHT_YES
+
+private fun widgetDimensionPx(dp: Float, fallbackDp: Float, density: Float): Int {
+    val safeDp = if (dp.isFinite() && dp > 0f) dp else fallbackDp
+    return (safeDp * density).roundToInt().coerceIn(64, 2400)
+}
+
+private val HandFont = FontFamily("casual")
 
 private fun DayNight(day: Color, night: Color): ColorProvider =
     androidx.glance.color.ColorProvider(day = day, night = night)
 
+private val InkColor = DayNight(LightAttBotColors.ink, DarkAttBotColors.ink)
+private val MutedColor = DayNight(LightAttBotColors.inkMuted, DarkAttBotColors.inkMuted)
+private val OnAccentColor = DayNight(LightAttBotColors.onAccent, DarkAttBotColors.onAccent)
+
 private fun deltaColor(tone: WidgetDeltaTone): ColorProvider = when (tone) {
-    WidgetDeltaTone.GAIN -> DayNight(GreenTextDay, GreenTextNight)
-    WidgetDeltaTone.LOSS -> DayNight(CoralTextDay, CoralTextNight)
-    WidgetDeltaTone.NEUTRAL -> DayNight(MutedDay, MutedNight)
+    WidgetDeltaTone.GAIN -> DayNight(
+        LightAttBotColors.statusGreenText,
+        DarkAttBotColors.statusGreenText,
+    )
+    WidgetDeltaTone.LOSS -> DayNight(
+        LightAttBotColors.statusRedText,
+        DarkAttBotColors.statusRedText,
+    )
+    WidgetDeltaTone.NEUTRAL -> MutedColor
 }
-
-private val PaperDay = Color(0xFFFFFDF5)
-private val PaperNight = Color(0xFF1D2028)
-private val InkDay = Color(0xFF1E2430)
-private val InkNight = Color(0xFFF4ECDC)
-private val MutedDay = Color(0xFF4B5563)
-private val MutedNight = Color(0xFFB8B1A3)
-private val GreenDay = Color(0xFF2E9E5B)
-private val GreenNight = Color(0xFF4CCB84)
-private val CoralDay = Color(0xFFF0564F)
-private val CoralNight = Color(0xFFFF7A70)
-private val YellowDay = Color(0xFFF6C453)
-private val YellowNight = Color(0xFFE0AE3F)
-private val OnAccentDay = Color(0xFF10202A)
-private val OnAccentNight = Color(0xFF10161C)
-private val OnAccent: ColorProvider = androidx.glance.color.ColorProvider(
-    day = OnAccentDay,
-    night = OnAccentNight,
-)
-
-private val GreenTextDay = Color(0xFF17683A)
-private val GreenTextNight = Color(0xFF86E7AC)
-private val CoralTextDay = Color(0xFFB8342E)
-private val CoralTextNight = Color(0xFFFFA79F)

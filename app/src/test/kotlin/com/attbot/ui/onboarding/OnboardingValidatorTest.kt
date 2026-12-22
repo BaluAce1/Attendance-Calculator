@@ -134,6 +134,19 @@ class OnboardingValidatorTest {
     }
 
     @Test
+    fun `opening balance fields reject blank or negative values`() {
+        val result = OnboardingValidator.validate(
+            base.copy(openingAttendedText = "", openingConductedText = "-1"),
+            now,
+        )
+        assertTrue(result is OnboardingValidation.Invalid)
+        val errors = (result as OnboardingValidation.Invalid).errors
+        assertEquals(2, errors.size)
+        assertTrue(errors.contains("Attended must be 0 or more."))
+        assertTrue(errors.contains("Conducted must be 0 or more."))
+    }
+
+    @Test
     fun `end date before start date is rejected`() {
         val result = OnboardingValidator.validate(
             base.copy(startDateText = "2026-05-10", endDateText = "2026-05-01"),

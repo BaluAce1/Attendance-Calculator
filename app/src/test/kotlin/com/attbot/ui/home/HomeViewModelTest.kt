@@ -339,6 +339,117 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun `mark today already included keeps opening totals blocks counted marks and clear supports undo`() = runBlocking {
+        val semesterId = createSemester(openingAttended = 10, openingConducted = 20)
+        val vm = graph.homeViewModel()
+        val initial = vm.awaitState { it.today.enabled }
+        assertEquals("50.00%", initial.percentText)
+        assertFalse(initial.today.marked)
+        assertTrue(initial.today.canMarkAlreadyIncluded)
+
+        vm.markTodayAlreadyIncluded()
+        // Wait for both the Room-backed state and the undo message: the saved record can reach
+        // the combined UI state a moment before pendingUndo is updated.
+        val marked = vm.awaitState {
+            it.today.isAlreadyIncluded && it.undo?.message == "Marked today as already included"
+        }
+        assertEquals("Already included in your opening totals.", marked.today.headline)
+        assertEquals("Next class: Tue, 13 Jan · 6 periods", marked.today.detail)
+        assertTrue(marked.today.marked)
+        assertFalse(marked.today.canMarkAlreadyIncluded)
+        assertEquals("Marked today as already included", marked.undo?.message)
+        // Totals, percentage and gauge do not move: the marker carries 0/0 periods.
+        assertEquals("50.00%", marked.percentText)
+        assertEquals("10 / 20 periods attended", marked.attendedLine)
+        val record = graph.attendanceRepository.getRecord(semesterId, today)!!
+        assertEquals(AttendanceStatus.ALREADY_INCLUDED, record.status)
+        assertEquals(0, record.periodsPresent)
+        assertEquals(0, record.periodsTotal)
+        assertFalse(record.isCounted)
+        val summary = graph.attendanceRepository.getSummary(semesterId)!!
+        assertEquals(10, summary.attendedPeriods)
+        assertEquals(20, summary.conductedPeriods)
+
+        // Present/Absent/Edit cannot silently overwrite an already-included day.
+        vm.markTodayPresent()
+        vm.markTodayAbsent()
+        vm.openEditToday()
+        Thread.sleep(150)
+        assertNull(vm.editState.value)
+        val stillIncluded = graph.attendanceRepository.getRecord(semesterId, today)!!
+        assertEquals(AttendanceStatus.ALREADY_INCLUDED, stillIncluded.status)
+        assertEquals(10, graph.attendanceRepository.getSummary(semesterId)!!.attendedPeriods)
+        assertEquals(20, graph.attendanceRepository.getSummary(semesterId)!!.conductedPeriods)
+
+        // Clearing removes the marker, offers Undo, and only then re-enables marking.
+        vm.clearTodayAlreadyIncluded()
+        val cleared = vm.awaitState {
+            !it.today.marked && it.undo?.message == "Cleared already-included mark"
+        }
+        assertEquals("How was today?", cleared.today.headline)
+        assertFalse(cleared.today.isAlreadyIncluded)
+        assertTrue(cleared.today.canMarkAlreadyIncluded)
+        assertNull(graph.attendanceRepository.getRecord(semesterId, today))
+
+        vm.undoLastChange()
+        val restored = vm.awaitState { it.today.isAlreadyIncluded && it.undo == null }
+        assertEquals("50.00%", restored.percentText)
+        assertEquals(
+            AttendanceStatus.ALREADY_INCLUDED,
+            graph.attendanceRepository.getRecord(semesterId, today)?.status,
+        )
+    }
+
+    @Test
+    fun `already included is refused without opening conducted totals or on non conducted days`() = runBlocking {
+        val semesterId = createSemester()
+        val vm = graph.homeViewModel()
+        val initial = vm.awaitState { it.today.enabled }
+        assertFalse(initial.today.canMarkAlreadyIncluded)
+
+        vm.markTodayAlreadyIncluded()
+        Thread.sleep(150)
+        assertNull(graph.attendanceRepository.getRecord(semesterId, today))
+
+        // Enable opening totals, then try the marker on a Sunday where it must still be refused.
+        graph.semesterRepository.updateSemester(
+            graph.semesterRepository.getSemester(semesterId)!!.copy(
+                openingAttendedPeriods = 10,
+                openingConductedPeriods = 20,
+            ),
+        )
+        vm.refresh()
+        val monday = vm.awaitState { it.percentText == "50.00%" }
+        assertTrue(monday.today.canMarkAlreadyIncluded)
+
+        val sunday = LocalDate.of(2026, 1, 11)
+        clock.fixedToday = sunday
+        clock.fixedNow = Instant.parse("2026-01-11T08:00:00Z")
+        vm.refresh()
+        val sundayState = vm.awaitState { it.todayLabel.startsWith("Sunday") }
+        assertFalse(sundayState.today.canMarkAlreadyIncluded)
+        vm.markTodayAlreadyIncluded()
+        Thread.sleep(150)
+        assertNull(graph.attendanceRepository.getRecord(semesterId, sunday))
+
+        // A stale edit save after the marker was written must not overwrite it.
+        clock.fixedToday = today
+        clock.fixedNow = now
+        vm.refresh()
+        vm.awaitState { it.today.canMarkAlreadyIncluded && it.todayLabel.startsWith("Monday") }
+        vm.openEditToday()
+        withTimeout(5_000) { vm.editState.filterNotNull().first() }
+        graph.attendanceRepository.saveRecord(AttendanceRecord.alreadyIncluded(semesterId, today, now))
+        vm.saveEdit()
+        Thread.sleep(150)
+        assertNull(vm.editState.value)
+        assertEquals(
+            AttendanceStatus.ALREADY_INCLUDED,
+            graph.attendanceRepository.getRecord(semesterId, today)?.status,
+        )
+    }
+
+    @Test
     fun `non-conducted days cannot be marked`() = runBlocking {
         createSemester()
         // Sunday 2026-01-11

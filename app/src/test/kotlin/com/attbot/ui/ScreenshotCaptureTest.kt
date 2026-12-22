@@ -29,27 +29,40 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import android.graphics.Paint
+import android.graphics.Typeface
+import androidx.core.content.ContextCompat
+import androidx.compose.ui.graphics.toArgb
+import com.attbot.R
 import com.attbot.core.designsystem.component.RobotBuddy
 import com.attbot.core.designsystem.component.RobotMood
 import com.attbot.core.designsystem.sketch.notebookPaper
 import com.attbot.core.designsystem.theme.AttBotTheme
 import com.attbot.core.designsystem.theme.AttBotType
+import com.attbot.core.designsystem.theme.DarkAttBotColors
+import com.attbot.core.designsystem.theme.LightAttBotColors
+import com.attbot.core.designsystem.theme.statusFill
 import com.attbot.data.sample.SampleAttendance
+import com.attbot.domain.model.AttendanceLevel
 import com.attbot.domain.model.AttendanceRecord
 import com.attbot.domain.model.Semester
 import com.attbot.domain.model.TrackingMode
 import com.attbot.testing.FixedTimeProvider
 import com.attbot.testing.TestGraph
+import com.attbot.widget.WidgetArtRenderer
+import com.attbot.widget.WidgetGaugeRenderer
 import java.io.File
 import java.io.FileOutputStream
 import java.time.Instant
 import java.time.LocalDate
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -314,6 +327,19 @@ class ScreenshotCaptureTest {
                 composeRule.onAllNodesWithText("Morning reminder").fetchSemanticsNodes().isNotEmpty()
             }
             capture("settings-on-light")
+            composeRule.runOnIdle { dark = true }
+            capture("settings-on-dark")
+            composeRule.runOnIdle { dark = false }
+            composeRule.onNodeWithText("Edit semester").performScrollTo().performClick()
+            composeRule.waitUntil(8_000) {
+                composeRule.onAllNodesWithText("Save").fetchSemanticsNodes().isNotEmpty()
+            }
+            captureDialog("settings-semester-editor-light")
+            composeRule.runOnIdle { dark = true }
+            captureDialog("settings-semester-editor-dark")
+            composeRule.onNodeWithText("Cancel").performScrollTo().performClick()
+            composeRule.runOnIdle { dark = false }
+            composeRule.waitForIdle()
             composeRule.onNodeWithContentDescription("Change morning reminder time, currently 8:00 AM")
                 .performScrollTo()
                 .performClick()
@@ -336,6 +362,247 @@ class ScreenshotCaptureTest {
             graph.close()
             Locale.setDefault(previous)
         }
+    }
+
+    @Test
+    fun captureAlreadyIncludedLightDarkAndCalendar() {
+        val previous = Locale.getDefault()
+        Locale.setDefault(Locale.US)
+        val graph = TestGraph(FixedTimeProvider(today, now))
+        try {
+            // Same sample scenario, but with an opening balance so today may be "Already included".
+            val snapshot = SampleAttendance.snapshot(today, now)
+            runBlocking {
+                val id = graph.semesterRepository.createActiveSemester(
+                    snapshot.semester.copy(
+                        id = 0,
+                        openingAttendedPeriods = 10,
+                        openingConductedPeriods = 20,
+                    ),
+                )
+                require(id == SampleAttendance.SEMESTER_ID)
+                snapshot.records.forEach { record ->
+                    graph.attendanceRepository.saveRecord(record.copy(semesterId = id))
+                }
+                graph.settingsRepository.updateSettings {
+                    it.copy(onboardingCompleted = true, activeSemesterId = id)
+                }
+            }
+            var dark by mutableStateOf(false)
+            val startViewModel = graph.startViewModel()
+            val onboardingViewModel = graph.onboardingViewModel()
+            val homeViewModel = graph.homeViewModel()
+            val calendarViewModel = graph.calendarViewModel()
+            val holidaysViewModel = graph.holidaysViewModel()
+            val planViewModel = graph.planViewModel()
+            val settingsViewModel = graph.settingsViewModel()
+            composeRule.setContent {
+                AttBotTheme(darkTheme = dark) {
+                    AttBotApp(
+                        appStartViewModel = startViewModel,
+                        onboardingViewModel = onboardingViewModel,
+                        homeViewModel = homeViewModel,
+                        calendarViewModel = calendarViewModel,
+                        holidaysViewModel = holidaysViewModel,
+                        planViewModel = planViewModel,
+                        settingsViewModel = settingsViewModel,
+                    )
+                }
+            }
+            composeRule.waitUntil(8_000) {
+                composeRule.onAllNodesWithText("76.25").fetchSemanticsNodes().isNotEmpty()
+            }
+            capture("home-already-included-option-light")
+            composeRule.runOnIdle { dark = true }
+            capture("home-already-included-option-dark")
+
+            // Mark today as already included from the Today card.
+            composeRule.runOnIdle { dark = false }
+            composeRule.onNodeWithText("Already included").performScrollTo().performClick()
+            composeRule.waitUntil(8_000) {
+                composeRule.onAllNodesWithText("Already included in your opening totals.")
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            capture("home-already-included-marked-light")
+            composeRule.runOnIdle { dark = true }
+            capture("home-already-included-marked-dark")
+
+            // Calendar shows the neutral purple "Already included" state with Clear only.
+            composeRule.runOnIdle { dark = false }
+            composeRule.onNode(hasText("Calendar") and isSelectable()).performClick()
+            composeRule.waitUntil(8_000) {
+                composeRule.onAllNodesWithText("In your opening totals").fetchSemanticsNodes().isNotEmpty()
+            }
+            capture("calendar-already-included-light")
+            composeRule.runOnIdle { dark = true }
+            capture("calendar-already-included-dark")
+        } finally {
+            graph.close()
+            Locale.setDefault(previous)
+        }
+    }
+
+    @Test
+    fun captureWidgetMockupsLightAndDark() {
+        for (dark in listOf(false, true)) {
+            val suffix = if (dark) "dark" else "light"
+            saveBitmap("widget-mockup-quick-$suffix", renderWidgetMockup(dark, WidgetMockupMode.QUICK))
+            saveBitmap("widget-mockup-locked-$suffix", renderWidgetMockup(dark, WidgetMockupMode.LOCKED))
+            saveBitmap("widget-mockup-none-$suffix", renderWidgetMockup(dark, WidgetMockupMode.NONE))
+            saveBitmap("widget-art-robot-$suffix", renderWidgetArtSheet(dark, robot = true))
+            saveBitmap("widget-art-bench-$suffix", renderWidgetArtSheet(dark, robot = false))
+        }
+    }
+
+    private enum class WidgetMockupMode { QUICK, LOCKED, NONE }
+
+    private fun saveBitmap(name: String, bitmap: Bitmap) {
+        val dir = File("build/outputs/screenshots").apply { mkdirs() }
+        val file = File(dir, "$name.png")
+        FileOutputStream(file).use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        println("SCREENSHOT_SAVED ${file.absolutePath} ${bitmap.width}x${bitmap.height}")
+    }
+
+    /**
+     * Test-side composite of the Glance widget layout so the hand-drawn art can be reviewed off
+     * device: 340x150dp notebook page, centred 270° gauge, and the Present/Absent or locked row.
+     */
+    private fun renderWidgetMockup(dark: Boolean, mode: WidgetMockupMode): Bitmap {
+        val density = 2f
+        val w = (340f * density).roundToInt()
+        val h = (150f * density).roundToInt()
+        val colors = if (dark) DarkAttBotColors else LightAttBotColors
+        val bitmap = WidgetArtRenderer.renderNotebookBackground(dark, w, h, density)
+        val canvas = Canvas(bitmap)
+        fun px(dp: Float) = dp * density
+
+        fun drawSketchCard(x: Float, y: Float, cw: Float, ch: Float, fill: androidx.compose.ui.graphics.Color, seed: Int) {
+            val card = WidgetArtRenderer.renderSketchCard(
+                dark = dark,
+                fill = fill,
+                widthPx = (cw * density).roundToInt(),
+                heightPx = (ch * density).roundToInt(),
+                density = density,
+                seed = seed,
+                cornerRadiusDp = 16f,
+                outlineDp = 1.8f,
+            )
+            canvas.drawBitmap(card, px(x), px(y), null)
+        }
+
+        fun drawText(text: String, centerX: Float, baselineY: Float, sizeSp: Float, color: Int, bold: Boolean = true) {
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = color
+                textAlign = Paint.Align.CENTER
+                textSize = sizeSp * density
+                typeface = Typeface.create("casual", if (bold) Typeface.BOLD else Typeface.NORMAL)
+            }
+            canvas.drawText(text, px(centerX), px(baselineY), paint)
+        }
+
+        fun drawGauge(centerX: Float, topY: Float, delta: Boolean) {
+            val gaugePx = (72f * density).roundToInt()
+            val gauge = WidgetGaugeRenderer.render(
+                fraction = 0.85f,
+                targetFraction = 0.75f,
+                level = AttendanceLevel.GREEN,
+                dark = dark,
+                sizePx = gaugePx,
+            )
+            canvas.drawBitmap(gauge, px(centerX - 36f), px(topY), null)
+            drawText(
+                text = "85%",
+                centerX = centerX,
+                baselineY = topY + 36f + 5.5f,
+                sizeSp = 16f,
+                color = colors.ink.toArgb(),
+            )
+            if (delta) {
+                drawText(
+                    text = "▲ +2.28%",
+                    centerX = centerX,
+                    baselineY = topY + 72f + 11f,
+                    sizeSp = 12f,
+                    color = colors.statusGreenText.toArgb(),
+                )
+            } else {
+                drawText(
+                    text = "51 / 60",
+                    centerX = centerX,
+                    baselineY = topY + 72f + 10f,
+                    sizeSp = 10f,
+                    color = colors.inkMuted.toArgb(),
+                    bold = false,
+                )
+            }
+        }
+
+        val buttonY = 8f + (134f - 84f) / 2f
+        when (mode) {
+            WidgetMockupMode.QUICK -> {
+                drawSketchCard(8f, buttonY, 117f, 84f, colors.greenSoft, seed = 41)
+                val robot = WidgetArtRenderer.renderRobotRaisingHand(
+                    dark, (40f * density).roundToInt(), density,
+                )
+                canvas.drawBitmap(robot, px(66.5f - 20f), px(buttonY + 9f), null)
+                drawText("Present", 66.5f, buttonY + 65f, 13f, colors.ink.toArgb())
+
+                drawSketchCard(215f, buttonY, 117f, 84f, colors.coralSoft, seed = 42)
+                val bench = WidgetArtRenderer.renderEmptyBench(
+                    dark, (40f * density).roundToInt(), density,
+                )
+                canvas.drawBitmap(bench, px(273.5f - 20f), px(buttonY + 9f), null)
+                drawText("Absent", 273.5f, buttonY + 65f, 13f, colors.ink.toArgb())
+
+                drawGauge(centerX = 170f, topY = 30f, delta = false)
+            }
+
+            WidgetMockupMode.LOCKED -> {
+                drawSketchCard(8f, buttonY, 117f, 84f, colors.greenSoft, seed = 61)
+                val robot = WidgetArtRenderer.renderRobotRaisingHand(
+                    dark, (38f * density).roundToInt(), density,
+                )
+                canvas.drawBitmap(robot, px(66.5f - 19f), px(buttonY + 10f), null)
+                drawText("Present", 66.5f, buttonY + 65f, 12f, colors.ink.toArgb())
+
+                drawGauge(centerX = 170f, topY = 30f, delta = true)
+
+                drawSketchCard(244.5f, 46f, 58f, 58f, colors.yellow, seed = 53)
+                val pencil = ContextCompat.getDrawable(
+                    RuntimeEnvironment.getApplication(),
+                    R.drawable.ic_widget_pencil,
+                )
+                if (pencil != null) {
+                    val size = (22f * density).roundToInt()
+                    val left = px(273.5f - 11f).roundToInt()
+                    val top = px(46f + 29f - 11f).roundToInt()
+                    pencil.setBounds(left, top, left + size, top + size)
+                    pencil.setTint(colors.onAccent.toArgb())
+                    pencil.draw(canvas)
+                }
+            }
+
+            WidgetMockupMode.NONE -> drawGauge(centerX = 170f, topY = 32f, delta = false)
+        }
+        return bitmap
+    }
+
+    private fun renderWidgetArtSheet(dark: Boolean, robot: Boolean): Bitmap {
+        val density = 2f
+        val size = 170
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val colors = if (dark) DarkAttBotColors else LightAttBotColors
+        canvas.drawColor(colors.paper.toArgb())
+        val art = if (robot) {
+            WidgetArtRenderer.renderRobotRaisingHand(dark, 160, density)
+        } else {
+            WidgetArtRenderer.renderEmptyBench(dark, 160, density)
+        }
+        canvas.drawBitmap(art, 5f, 5f, null)
+        return bitmap
     }
 
     @Test

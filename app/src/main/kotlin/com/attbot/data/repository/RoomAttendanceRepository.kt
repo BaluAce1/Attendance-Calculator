@@ -40,6 +40,9 @@ class RoomAttendanceRepository @Inject constructor(
     override suspend fun getRecord(semesterId: Long, date: LocalDate): AttendanceRecord? =
         dao.getByDate(semesterId, date.toEpochDay())?.toDomain()
 
+    override suspend fun getRecords(semesterId: Long): List<AttendanceRecord> =
+        dao.getBySemester(semesterId).map { it.toDomain() }
+
     override suspend fun saveRecord(record: AttendanceRecord) {
         db.withTransaction {
             dao.upsert(record.toEntity())

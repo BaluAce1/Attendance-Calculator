@@ -7,14 +7,21 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.attbot.backup.BackupPreview
 import com.attbot.core.designsystem.sketch.notebookPaper
 import com.attbot.core.designsystem.theme.AttBotTheme
+import com.attbot.domain.model.Semester
+import com.attbot.domain.model.ThemeMode
+import com.attbot.domain.model.TrackingMode
 import com.attbot.domain.model.UserSettings
 import com.attbot.reminders.ReminderKind
+import java.time.Instant
+import java.time.LocalDate
 import java.util.Locale
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -51,21 +58,52 @@ class SettingsScreenTest {
         Locale.setDefault(previousLocale)
     }
 
+    private fun sampleSemester(id: Long = 1L, name: String = "Semester 5", isActive: Boolean = true) =
+        Semester(
+            id = id,
+            name = name,
+            startDate = LocalDate.of(2026, 1, 5),
+            endDate = LocalDate.of(2026, 5, 15),
+            isActive = isActive,
+            trackingMode = TrackingMode.DAY_WISE,
+            periodsPerDayDefault = 1,
+            usesWeeklyTimetable = false,
+            targetPercentage = 75.0,
+            workingDays = SettingsStateFactory.DEFAULT_WORKING_DAYS,
+            createdAt = Instant.parse("2026-01-05T08:00:00Z"),
+        )
+
     private fun state(
         settings: UserSettings = UserSettings(),
         semesterName: String = "Semester 5",
         notificationsAllowed: Boolean = true,
         widgetPinSupported: Boolean = true,
+        activeSemester: Semester? = sampleSemester(),
+        semesters: List<Semester> = listOfNotNull(activeSemester),
+        backupMessage: String? = null,
+        backupMessageIsError: Boolean = false,
     ): SettingsUiState = SettingsStateFactory.build(
         settings = settings,
         semesterName = semesterName,
         notificationsAllowed = notificationsAllowed,
         widgetPinSupported = widgetPinSupported,
+        activeSemester = activeSemester,
+        semesters = semesters,
+        backupMessage = backupMessage,
+        backupMessageIsError = backupMessageIsError,
+        locale = Locale.US,
     )
 
     private fun setScreen(
         state: SettingsUiState = state(),
         darkTheme: Boolean = false,
+        onSelectTheme: (ThemeMode) -> Unit = {},
+        onEditSemester: () -> Unit = {},
+        onNewSemester: () -> Unit = {},
+        onSwitchSemester: (Long) -> Unit = {},
+        onRequestDeleteSemester: (Long) -> Unit = {},
+        onExportBackup: () -> Unit = {},
+        onRestoreBackup: () -> Unit = {},
         onEnableReminders: () -> Unit = {},
         onReminderEnabledChange: (ReminderKind, Boolean) -> Unit = { _, _ -> },
         onEditReminderTime: (ReminderKind) -> Unit = {},
@@ -81,6 +119,13 @@ class SettingsScreenTest {
                 ) {
                     SettingsScreen(
                         state = state,
+                        onSelectTheme = onSelectTheme,
+                        onEditSemester = onEditSemester,
+                        onNewSemester = onNewSemester,
+                        onSwitchSemester = onSwitchSemester,
+                        onRequestDeleteSemester = onRequestDeleteSemester,
+                        onExportBackup = onExportBackup,
+                        onRestoreBackup = onRestoreBackup,
                         onEnableReminders = onEnableReminders,
                         onReminderEnabledChange = onReminderEnabledChange,
                         onEditReminderTime = onEditReminderTime,
@@ -93,12 +138,16 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun optInStateShowsIntroPreviewTimesAndWidgetCard() {
+    fun optInStateShowsAppearanceSemestersBackupRemindersAndWidgetCards() {
         setScreen(state = state(UserSettings()))
         composeRule.onNodeWithText("Settings").assertIsDisplayed()
         composeRule.onNodeWithText("AttBot · Semester 5").assertIsDisplayed()
-        composeRule.onNodeWithText("Daily reminders").assertIsDisplayed()
-        composeRule.onNodeWithText("Off").assertIsDisplayed()
+        composeRule.onNodeWithText("Appearance").assertIsDisplayed()
+        composeRule.onNodeWithText("System").assertIsSelected()
+        composeRule.onNodeWithText("Semesters").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Backup & restore").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Daily reminders").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Off").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Turn on reminders").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Morning · 8:00 AM · only on class days").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Evening · 6:30 PM · only if still unmarked").performScrollTo().assertIsDisplayed()
@@ -107,14 +156,109 @@ class SettingsScreenTest {
         composeRule.onNodeWithText("Home-screen widget").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Add widget").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("More settings — semester editing, weekly timetable, theme override and backup/restore — arrive in the next phase.")
-            .performScrollTo()
-            .assertIsDisplayed()
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun appearanceSemestersAndBackupCallbacksForwardCorrectly() {
+        val calls = mutableListOf<String>()
+        val sem5 = sampleSemester(id = 2L, name = "Semester 5", isActive = true)
+        val sem4 = sampleSemester(id = 1L, name = "Semester 4", isActive = false)
+        setScreen(
+            state = state(
+                settings = UserSettings(themeMode = ThemeMode.LIGHT),
+                activeSemester = sem5,
+                semesters = listOf(sem5, sem4),
+                backupMessage = "Backup exported.",
+            ),
+            onSelectTheme = { calls += "theme:$it" },
+            onEditSemester = { calls += "edit" },
+            onNewSemester = { calls += "new" },
+            onSwitchSemester = { calls += "switch:$it" },
+            onRequestDeleteSemester = { calls += "delete:$it" },
+            onExportBackup = { calls += "export" },
+            onRestoreBackup = { calls += "restore" },
+        )
+        composeRule.onNodeWithText("Light").assertIsSelected()
+        composeRule.onNodeWithText("Dark").performScrollTo().performClick()
+        composeRule.onNodeWithText("Edit semester").performScrollTo().performClick()
+        composeRule.onNodeWithText("New semester").performScrollTo().performClick()
+        composeRule.onNodeWithText("Switch").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Delete Semester 4").performScrollTo().performClick()
+        composeRule.onNodeWithText("Export backup").performScrollTo().performClick()
+        composeRule.onNodeWithText("Restore backup").performScrollTo().performClick()
+        composeRule.onNodeWithText("Backup exported.").performScrollTo().assertIsDisplayed()
+        assertEquals(
+            listOf("theme:DARK", "edit", "new", "switch:1", "delete:1", "export", "restore"),
+            calls,
+        )
+    }
+
+    @Test
+    fun semesterEditorDialogShowsBreakdownWarningsErrorsAndButtons() {
+        val events = mutableListOf<SemesterEditorEvent>()
+        val editor = SemesterEditorUi(
+            mode = SemesterEditorMode.EDIT,
+            semesterId = 1L,
+            title = "Edit semester",
+            name = "Semester 5",
+            startDate = "2026-01-05",
+            endDate = "2026-05-15",
+            target = "75",
+            attended = "0",
+            conducted = "0",
+            workingDays = SettingsStateFactory.DEFAULT_WORKING_DAYS,
+            unitLabel = "days",
+            trackingModeSummary = "Mode: Day-wise (1 day = 1 unit) · read-only",
+            breakdownText = "Base 0 / 0 + Calendar 4 / 5 = 4 / 5 days",
+            warnings = listOf("Setting conducted to 0 will clear 1 \"Already included\" mark."),
+            errors = listOf("Enter a semester name."),
+        )
+        composeRule.setContent {
+            AttBotTheme(darkTheme = false) {
+                SemesterEditorDialog(editor = editor, onEvent = { events += it })
+            }
+        }
+        composeRule.onNodeWithText("Edit semester").assertIsDisplayed()
+        composeRule.onNodeWithText("Base 0 / 0 + Calendar 4 / 5 = 4 / 5 days").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Setting conducted to 0 will clear 1 \"Already included\" mark.").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Enter a semester name.").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Save").performScrollTo().performClick()
+        composeRule.onNodeWithText("Cancel").performScrollTo().performClick()
+        assertEquals(listOf(SemesterEditorEvent.Save, SemesterEditorEvent.Dismiss), events)
+    }
+
+    @Test
+    fun restoreAndDeleteConfirmDialogsForwardCallbacks() {
+        var confirmed = 0
+        var dismissed = 0
+        val preview = SettingsStateFactory.formatRestorePreview(
+            fileName = "attbot-backup-2026-01-12.json",
+            preview = BackupPreview(2, 10, 4, "2026-01-12T08:00:00Z", "0.1.0"),
+        )
+        composeRule.setContent {
+            AttBotTheme(darkTheme = true) {
+                RestoreConfirmDialog(
+                    preview = preview,
+                    onConfirm = { confirmed++ },
+                    onDismiss = { dismissed++ },
+                )
+            }
+        }
+        composeRule.onNodeWithText("Restore backup?").assertIsDisplayed()
+        composeRule.onNodeWithText("2 semesters, 10 records, 4 holidays").assertIsDisplayed()
+        composeRule.onNodeWithText("This replaces all current AttBot data.").assertIsDisplayed()
+        composeRule.onNodeWithText("Restore").performClick()
+        composeRule.onNodeWithText("Cancel").performClick()
+        assertEquals(1, confirmed)
+        assertEquals(1, dismissed)
     }
 
     @Test
     fun darkThemeOptInStateIsRendered() {
         setScreen(state = state(UserSettings()), darkTheme = true)
-        composeRule.onNodeWithText("Daily reminders").assertIsDisplayed()
+        composeRule.onNodeWithText("Appearance").assertIsDisplayed()
+        composeRule.onNodeWithText("Daily reminders").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Turn on reminders").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Home-screen widget").performScrollTo().assertIsDisplayed()
     }
@@ -144,7 +288,7 @@ class SettingsScreenTest {
             onReminderEnabledChange = { kind, enabled -> calls += "toggle:$kind:$enabled" },
             onEditReminderTime = { calls += "edit:$it" },
         )
-        composeRule.onNodeWithText("On").assertIsDisplayed()
+        composeRule.onNodeWithText("On").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Morning reminder").performScrollTo().assertIsOn()
         composeRule.onNodeWithContentDescription("Evening reminder").performScrollTo().assertIsOff()
         composeRule.onNodeWithText("Morning reminder").assertExists()
@@ -192,7 +336,7 @@ class SettingsScreenTest {
                 notificationsAllowed = false,
             ),
         )
-        composeRule.onNodeWithText("Paused").assertIsDisplayed()
+        composeRule.onNodeWithText("Paused").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Notifications are blocked").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("Morning reminder").performScrollTo().assertIsOff()
         composeRule.onNodeWithContentDescription("Evening reminder").performScrollTo().assertIsOff()
@@ -208,7 +352,7 @@ class SettingsScreenTest {
             ),
             onOpenNotificationSettings = { opened++ },
         )
-        composeRule.onNodeWithText("Blocked").assertIsDisplayed()
+        composeRule.onNodeWithText("Blocked").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Notifications are blocked").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Open notification settings").performScrollTo().performClick()
         assertEquals(1, opened)

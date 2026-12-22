@@ -104,6 +104,7 @@ class TestGraph(
     val widgetUpdater = FakeWidgetUpdater()
     val widgetPinManager = FakeWidgetPinManager()
     val systemSettingsNavigator = FakeSystemSettingsNavigator()
+    val backupController = FakeBackupController()
 
     val todayMarkService: TodayMarkService = TodayMarkService(
         attendanceRepository = attendanceRepository,
@@ -206,10 +207,14 @@ class TestGraph(
     fun settingsViewModel(): SettingsViewModel = retain(SettingsViewModel(
         settingsRepository = settingsRepository,
         semesterRepository = semesterRepository,
+        attendanceRepository = attendanceRepository,
         notificationGate = notificationGate,
         reminderScheduler = reminderScheduler,
         widgetPinManager = widgetPinManager,
+        widgetUpdater = widgetUpdater,
         systemSettingsNavigator = systemSettingsNavigator,
+        backupController = backupController,
+        timeProvider = clock,
     ))
 
     fun close() {

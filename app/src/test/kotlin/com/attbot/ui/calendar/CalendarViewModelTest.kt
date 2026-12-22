@@ -366,6 +366,88 @@ class CalendarViewModelTest {
     }
 
     @Test
+    fun `already included day cannot be overwritten until cleared and overrides still replace it`() = runBlocking {
+        val semesterId = createSemester(openingAttended = 10, openingConducted = 20)
+        graph.attendanceRepository.saveRecord(AttendanceRecord.alreadyIncluded(semesterId, today, now))
+        val vm = graph.calendarViewModel()
+        val included = vm.awaitState { it.selectedDay.tone == CalendarTone.ALREADY_INCLUDED }
+        assertEquals("Already included", included.selectedDay.badge)
+        assertEquals("In your opening totals", included.selectedDay.headline)
+        assertEquals(CalendarTone.ALREADY_INCLUDED, included.days.first { it.date == today }.tone)
+        assertFalse(included.selectedDay.isMarked)
+        assertTrue(included.selectedDay.isAlreadyIncluded)
+        assertFalse(included.selectedDay.canMarkAttendance)
+        assertFalse(included.selectedDay.canEditPeriods)
+        assertTrue(included.selectedDay.canClear)
+        assertTrue(included.selectedDay.canOverrideNoClass)
+        assertTrue(included.selectedDay.canOverrideHoliday)
+
+        // Present/Absent/Edit are refused while the marker is present.
+        vm.markSelectedPresent()
+        vm.markSelectedAbsent()
+        vm.openEditor()
+        delay(200)
+        assertNull(vm.editState.value)
+        val kept = graph.attendanceRepository.getRecord(semesterId, today)!!
+        assertEquals(AttendanceStatus.ALREADY_INCLUDED, kept.status)
+        assertEquals(0, kept.periodsPresent)
+        assertEquals(0, kept.periodsTotal)
+        // Opening totals do not move.
+        val summary = graph.attendanceRepository.getSummary(semesterId)!!
+        assertEquals(10, summary.attendedPeriods)
+        assertEquals(20, summary.conductedPeriods)
+
+        // Holiday and No class overrides still replace the marker like any other record.
+        vm.applyHolidayOverride()
+        vm.awaitState { it.selectedDay.tone == CalendarTone.HOLIDAY }
+        assertEquals(
+            AttendanceStatus.HOLIDAY,
+            graph.attendanceRepository.getRecord(semesterId, today)!!.status,
+        )
+        graph.attendanceRepository.saveRecord(AttendanceRecord.alreadyIncluded(semesterId, today, now))
+        vm.awaitState { it.selectedDay.tone == CalendarTone.ALREADY_INCLUDED }
+        vm.applyNoClassOverride()
+        vm.awaitState { it.selectedDay.tone == CalendarTone.NO_CLASS }
+        assertEquals(
+            AttendanceStatus.NO_CLASS,
+            graph.attendanceRepository.getRecord(semesterId, today)!!.status,
+        )
+
+        // Clear removes the marker; only then can the day be marked Present.
+        graph.attendanceRepository.saveRecord(AttendanceRecord.alreadyIncluded(semesterId, today, now))
+        vm.awaitState { it.selectedDay.tone == CalendarTone.ALREADY_INCLUDED }
+        vm.clearSelectedDay()
+        vm.awaitState { it.selectedDay.tone == CalendarTone.UNMARKED }
+        assertNull(graph.attendanceRepository.getRecord(semesterId, today))
+        vm.markSelectedPresent()
+        val present = vm.awaitState { it.selectedDay.tone == CalendarTone.PRESENT }
+        assertEquals("Present", present.selectedDay.badge)
+        assertEquals(
+            AttendanceStatus.PRESENT,
+            graph.attendanceRepository.getRecord(semesterId, today)!!.status,
+        )
+    }
+
+    @Test
+    fun `stale calendar edit save cannot overwrite a freshly saved already included marker`() = runBlocking {
+        val semesterId = createSemester(openingAttended = 10, openingConducted = 20)
+        val vm = graph.calendarViewModel()
+        vm.awaitState { it.selectedDay.date == today }
+        vm.openEditor()
+        vm.awaitEdit()
+
+        // The marker appears while the edit dialog is still open (e.g. marked from Home/widget).
+        graph.attendanceRepository.saveRecord(AttendanceRecord.alreadyIncluded(semesterId, today, now))
+        vm.saveEdit()
+        delay(200)
+        assertNull(vm.editState.value)
+        val stored = graph.attendanceRepository.getRecord(semesterId, today)!!
+        assertEquals(AttendanceStatus.ALREADY_INCLUDED, stored.status)
+        assertEquals(10, graph.attendanceRepository.getSummary(semesterId)!!.attendedPeriods)
+        assertEquals(20, graph.attendanceRepository.getSummary(semesterId)!!.conductedPeriods)
+    }
+
+    @Test
     fun `month navigation clamps selected date and go to today resets both`() = runBlocking {
         createSemester()
         val vm = graph.calendarViewModel()

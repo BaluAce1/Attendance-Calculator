@@ -187,6 +187,41 @@ class TodayMarkServiceTest {
     }
 
     @Test
+    fun `present and absent ignore an already included marker`() = runBlocking {
+        val semesterId = createSemester(semester(openingAttended = 10, openingConducted = 20))
+        graph.attendanceRepository.saveRecord(AttendanceRecord.alreadyIncluded(semesterId, today, now))
+
+        assertEquals(
+            MarkOutcome.IGNORED,
+            graph.todayMarkService.mark(TodayMarkKind.PRESENT, semesterId, today),
+        )
+        assertEquals(
+            MarkOutcome.IGNORED,
+            graph.todayMarkService.mark(TodayMarkKind.ABSENT, semesterId, today),
+        )
+        val stored = graph.attendanceRepository.getRecord(semesterId, today)!!
+        assertEquals(AttendanceStatus.ALREADY_INCLUDED, stored.status)
+        assertEquals(0, stored.periodsPresent)
+        assertEquals(0, stored.periodsTotal)
+        val summary = graph.attendanceRepository.getSummary(semesterId)!!
+        assertEquals(10, summary.attendedPeriods)
+        assertEquals(20, summary.conductedPeriods)
+    }
+
+    @Test
+    fun `no class replaces an already included marker`() = runBlocking {
+        val semesterId = createSemester(semester(openingAttended = 10, openingConducted = 20))
+        graph.attendanceRepository.saveRecord(AttendanceRecord.alreadyIncluded(semesterId, today, now))
+
+        val outcome = graph.todayMarkService.mark(TodayMarkKind.NO_CLASS, semesterId, today)
+
+        assertEquals(MarkOutcome.APPLIED, outcome)
+        val stored = graph.attendanceRepository.getRecord(semesterId, today)!!
+        assertEquals(AttendanceStatus.NO_CLASS, stored.status)
+        assertEquals(0, stored.periodsTotal)
+    }
+
+    @Test
     fun `holidays suppress every quick action`() = runBlocking {
         val semesterId = createSemester()
         graph.holidayRepository.upsertHoliday(
@@ -322,6 +357,25 @@ class TodayMarkServiceTest {
         )
         assertEquals(MarkOutcome.IGNORED, ignored)
         assertEquals(2, graph.widgetUpdater.updateCount)
+        assertEquals(
+            AttendanceStatus.PRESENT,
+            graph.attendanceRepository.getRecord(semesterId, today)!!.status,
+        )
+    }
+
+    @Test
+    fun `action handler keeps the applied mark when widget refresh fails`() = runBlocking {
+        val semesterId = createSemester()
+        graph.widgetUpdater.throwOnUpdate = true
+
+        val outcome = graph.todayActionHandler.mark(
+            TodayMarkKind.PRESENT,
+            semesterId,
+            today.toEpochDay(),
+        )
+
+        assertEquals(MarkOutcome.APPLIED, outcome)
+        assertEquals(1, graph.widgetUpdater.updateCount)
         assertEquals(
             AttendanceStatus.PRESENT,
             graph.attendanceRepository.getRecord(semesterId, today)!!.status,

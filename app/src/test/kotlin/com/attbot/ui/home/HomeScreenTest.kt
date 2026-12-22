@@ -88,6 +88,8 @@ class HomeScreenTest {
                         onOpenCalendar = actions.onOpenCalendar,
                         onMarkPresent = actions.onMarkPresent,
                         onMarkAbsent = actions.onMarkAbsent,
+                        onMarkAlreadyIncluded = actions.onMarkAlreadyIncluded,
+                        onClearToday = actions.onClearToday,
                         onEditToday = actions.onEditToday,
                         onUndo = actions.onUndo,
                     )
@@ -100,6 +102,8 @@ class HomeScreenTest {
         val onOpenCalendar: () -> Unit = {},
         val onMarkPresent: () -> Unit = {},
         val onMarkAbsent: () -> Unit = {},
+        val onMarkAlreadyIncluded: () -> Unit = {},
+        val onClearToday: () -> Unit = {},
         val onEditToday: () -> Unit = {},
         val onUndo: () -> Unit = {},
     )
@@ -137,6 +141,8 @@ class HomeScreenTest {
         composeRule.onNodeWithText("Present").performScrollTo().assertIsDisplayed().assertIsEnabled()
         composeRule.onNodeWithText("Absent").performScrollTo().assertIsDisplayed().assertIsEnabled()
         composeRule.onNodeWithText("Edit").performScrollTo().assertIsDisplayed().assertIsEnabled()
+        // The sample fixture has no opening totals, so the quiet "Already included" choice is not
+        // offered (it only appears when onboarding totals could already contain today).
         composeRule.onNodeWithText("Already included").assertDoesNotExist()
 
         // Flat "This semester" stats; the duplicate Attended tile is gone.
@@ -208,6 +214,98 @@ class HomeScreenTest {
         assertEquals(1, undone)
         // There is no separate dismiss control / extra banner window anymore.
         composeRule.onNodeWithContentDescription("Dismiss undo").assertDoesNotExist()
+    }
+
+    private fun stateWithOpeningTotals(
+        today: LocalDate = LocalDate.of(2026, 1, 12),
+        extraRecords: List<AttendanceRecord> = emptyList(),
+        undo: UndoUi? = null,
+    ): HomeUiState {
+        val now = Instant.parse("2026-01-12T08:00:00Z")
+        val snapshot = SampleAttendance.snapshot(today, now)
+        return HomeStateFactory.build(
+            semester = snapshot.semester.copy(
+                openingAttendedPeriods = 10,
+                openingConductedPeriods = 20,
+            ),
+            timetable = snapshot.timetable,
+            records = snapshot.records + extraRecords,
+            enabledHolidayDates = snapshot.enabledHolidayDates,
+            today = today,
+            now = now,
+            undo = undo,
+        )
+    }
+
+    @Test
+    fun alreadyIncludedChoiceShowsWithOpeningTotalsAndInvokesCallback() {
+        var alreadyIncluded = 0
+        var present = 0
+        var absent = 0
+        var edit = 0
+        setHome(
+            darkTheme = false,
+            state = stateWithOpeningTotals(),
+            actions = HomeActions(
+                onMarkPresent = { present++ },
+                onMarkAbsent = { absent++ },
+                onMarkAlreadyIncluded = { alreadyIncluded++ },
+                onEditToday = { edit++ },
+            ),
+        )
+        composeRule.onNodeWithText("How was today?").performScrollTo().assertIsDisplayed()
+        // All three choices coexist: Present, Absent, the corner Edit, and the quiet third option.
+        composeRule.onNodeWithText("Present").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Absent").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Edit").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Already included").performScrollTo().assertIsDisplayed()
+        composeRule
+            .onNodeWithText(
+                "If your setup totals already include today, mark it here so it isn't counted twice.",
+            )
+            .assertExists()
+        composeRule.onNodeWithContentDescription("Mark today as already included").performClick()
+        composeRule.onNodeWithText("Present").performScrollTo().performClick()
+        composeRule.onNodeWithText("Absent").performScrollTo().performClick()
+        composeRule.onNodeWithText("Edit").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, alreadyIncluded)
+        assertEquals(1, present)
+        assertEquals(1, absent)
+        assertEquals(1, edit)
+    }
+
+    @Test
+    fun alreadyIncludedTodayReplacesEditWithClearAndHidesMarkActions() {
+        val today = LocalDate.of(2026, 1, 12)
+        val now = Instant.parse("2026-01-12T08:00:00Z")
+        val marker = AttendanceRecord.alreadyIncluded(SampleAttendance.SEMESTER_ID, today, now)
+        var cleared = 0
+        setHome(
+            darkTheme = true,
+            state = stateWithOpeningTotals(
+                today = today,
+                extraRecords = listOf(marker),
+                undo = UndoUi("Marked today as already included"),
+            ),
+            actions = HomeActions(onClearToday = { cleared++ }),
+        )
+        composeRule.onNodeWithText("Already included in your opening totals.")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Next class: Tue, 13 Jan · 6 periods")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Present").assertDoesNotExist()
+        composeRule.onNodeWithText("Absent").assertDoesNotExist()
+        composeRule.onNodeWithText("Already included").assertDoesNotExist()
+        composeRule.onNodeWithText("Edit").assertDoesNotExist()
+        composeRule.onNodeWithText("Clear").performScrollTo().assertIsDisplayed().assertIsEnabled()
+        composeRule.onNodeWithContentDescription("Clear today already included mark").performClick()
+        // The inline Undo row still lives inside the Today card.
+        composeRule.onNodeWithText("Marked today as already included").performScrollTo().assertIsDisplayed()
+        composeRule.waitForIdle()
+        assertEquals(1, cleared)
     }
 
     @Test

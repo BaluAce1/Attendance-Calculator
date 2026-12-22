@@ -1,5 +1,11 @@
 package com.attbot.testing
 
+import android.net.Uri
+import com.attbot.backup.BackupCodec
+import com.attbot.backup.BackupController
+import com.attbot.backup.BackupFile
+import com.attbot.backup.BackupPreview
+import com.attbot.backup.BackupReadResult
 import com.attbot.domain.model.UserSettings
 import com.attbot.reminders.NotificationGate
 import com.attbot.reminders.ReminderDecision
@@ -57,9 +63,11 @@ class FakeReminderNotifier : ReminderNotifier {
 class FakeWidgetUpdater : WidgetUpdater {
     var updateCount: Int = 0
         private set
+    var throwOnUpdate: Boolean = false
 
     override suspend fun updateAll() {
         updateCount++
+        if (throwOnUpdate) error("Fake widget refresh failure")
     }
 }
 
@@ -83,4 +91,39 @@ class FakeSystemSettingsNavigator : SystemSettingsNavigator {
     override fun openNotificationSettings() {
         openCount++
     }
+}
+
+class FakeBackupController(
+    var suggestedName: String = "attbot-backup-2026-01-12.json",
+) : BackupController {
+    val exportedUris = mutableListOf<Uri>()
+    val readUris = mutableListOf<Uri>()
+    val restoredFiles = mutableListOf<BackupFile>()
+
+    var writeResult: Result<Unit> = Result.success(Unit)
+    var readResult: BackupReadResult = BackupReadResult.Failure("No fake backup configured.")
+    var restoreResult: Result<Unit> = Result.success(Unit)
+    var fakeBackupFile: BackupFile? = null
+
+    override fun suggestedFileName(): String = suggestedName
+
+    override suspend fun buildBackup(): BackupFile =
+        fakeBackupFile ?: error("No fakeBackupFile configured")
+
+    override suspend fun writeBackup(uri: Uri): Result<Unit> {
+        exportedUris += uri
+        return writeResult
+    }
+
+    override suspend fun readBackup(uri: Uri): BackupReadResult {
+        readUris += uri
+        return readResult
+    }
+
+    override suspend fun restore(file: BackupFile): Result<Unit> {
+        restoredFiles += file
+        return restoreResult
+    }
+
+    override fun preview(file: BackupFile): BackupPreview = BackupCodec.preview(file)
 }

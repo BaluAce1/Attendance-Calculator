@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -18,92 +19,159 @@ import androidx.glance.color.ColorProvider
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.size
+import androidx.glance.text.FontFamily
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
+import com.attbot.core.designsystem.theme.DarkAttBotColors
+import com.attbot.core.designsystem.theme.LightAttBotColors
+import com.attbot.core.designsystem.theme.statusFill
 import com.attbot.domain.model.AttendanceLevel
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
- * Small hand-drawn ring gauge drawn into a bitmap for Glance (RemoteViews cannot draw arcs).
- * When a mark changes the percentage the widget recomposes with a new sweep, so the arc visibly
- * jumps/redraws to the new value instead of animating (no animated sweep on Glance).
+ * Hand-drawn ring gauge drawn into a bitmap for Glance (RemoteViews cannot draw arcs). It mirrors
+ * the app's [com.attbot.core.designsystem.component.AttendanceGauge]: a 270° open arc in ink with
+ * a paper-sunken track, status-coloured progress with a white pencil highlight, and a sunny-yellow
+ * target pin on the ring. The arc jumps directly to the new value (no animation on Glance).
  */
 internal object WidgetGaugeRenderer {
 
+    private const val START_ANGLE = 135f
+    private const val TOTAL_SWEEP = 270f
+
     fun render(
         fraction: Float,
+        targetFraction: Float,
         level: AttendanceLevel,
         dark: Boolean,
         sizePx: Int,
     ): Bitmap {
+        val s = sizePx.coerceAtLeast(1).toFloat()
+        val colors = widgetColors(dark)
         val safeFraction = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0f
-        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val safeTarget = if (targetFraction.isFinite()) targetFraction.coerceIn(0f, 1f) else 0f
+        val bitmap = Bitmap.createBitmap(sizePx.coerceAtLeast(1), sizePx.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val stroke = sizePx * 0.115f
-        val inset = stroke / 2f + sizePx * 0.045f
-        val rect = RectF(inset, inset, sizePx - inset, sizePx - inset)
+
+        val stroke = s * 0.108f
+        val outlineExtra = s * 0.030f
+        val pinRadius = s * 0.036f
+        val pinOutline = s * 0.013f
+        val pinGap = s * 0.034f
+        val radius = s / 2f - stroke / 2f - pinGap - pinRadius - pinOutline
+        val cx = s / 2f
+        val cy = s / 2f
+        val rect = RectF(cx - radius, cy - radius, cx + radius, cy + radius)
+
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
 
-        // Pencil-ish track ring.
+        // 1. Track with ink outline.
+        paint.strokeWidth = stroke + outlineExtra
+        paint.color = colors.ink.toArgb()
+        canvas.drawArc(rect, START_ANGLE, TOTAL_SWEEP, false, paint)
         paint.strokeWidth = stroke
-        paint.color = if (dark) TrackNight else TrackDay
-        canvas.drawArc(rect, 0f, 360f, false, paint)
+        paint.color = colors.paperSunken.toArgb()
+        canvas.drawArc(rect, START_ANGLE, TOTAL_SWEEP, false, paint)
 
-        if (safeFraction > 0f) {
-            paint.color = when (level) {
-                AttendanceLevel.GREEN -> if (dark) GreenNight else GreenDay
-                AttendanceLevel.AMBER -> if (dark) AmberNight else AmberDay
-                AttendanceLevel.RED -> if (dark) RedNight else RedDay
-            }
+        // 2. Progress arc with ink outline and hand-coloured highlight passes.
+        val sweep = safeFraction * TOTAL_SWEEP
+        if (sweep > 0.5f) {
+            paint.strokeWidth = stroke + outlineExtra
+            paint.color = colors.ink.toArgb()
+            canvas.drawArc(rect, START_ANGLE, sweep, false, paint)
+
+            val fill = colors.statusFill(level).toArgb()
             paint.strokeWidth = stroke
-            canvas.drawArc(rect, -90f, 360f * safeFraction, false, paint)
+            paint.color = fill
+            canvas.drawArc(rect, START_ANGLE, sweep, false, paint)
 
-            // Faint second pencil pass, slightly offset, for the notebook hand-drawn feel.
-            val sketch = RectF(rect).apply {
-                val offset = sizePx * 0.012f
-                inset(-offset, -offset)
-            }
-            paint.strokeWidth = stroke * 0.24f
-            paint.alpha = 105
-            canvas.drawArc(sketch, -90f, 360f * safeFraction * 0.97f, false, paint)
+            paint.strokeWidth = stroke * 0.42f
+            paint.alpha = 135
+            val sketch = RectF(
+                rect.left + s * 0.011f,
+                rect.top + s * 0.008f,
+                rect.right - s * 0.008f,
+                rect.bottom - s * 0.011f,
+            )
+            canvas.drawArc(
+                sketch,
+                START_ANGLE + 2.5f,
+                (sweep - 5f).coerceAtLeast(0f),
+                false,
+                paint,
+            )
+
+            paint.alpha = if (dark) 56 else 97
+            paint.color = android.graphics.Color.WHITE
+            paint.strokeWidth = (s * 0.032f).coerceAtLeast(1.2f)
+            canvas.drawArc(
+                rect,
+                START_ANGLE + 6f,
+                (sweep * 0.55f - 6f).coerceAtLeast(0f),
+                false,
+                paint,
+            )
             paint.alpha = 255
         }
+
+        // 3. Target pin on the ring.
+        val angleRad = Math.toRadians((START_ANGLE + TOTAL_SWEEP * safeTarget).toDouble())
+        val dirX = cos(angleRad).toFloat()
+        val dirY = sin(angleRad).toFloat()
+        paint.strokeWidth = s * 0.030f
+        paint.color = colors.ink.toArgb()
+        val tickInner = radius - stroke / 2f - s * 0.008f
+        val tickOuter = radius + stroke / 2f + s * 0.008f
+        canvas.drawLine(
+            cx + dirX * tickInner,
+            cy + dirY * tickInner,
+            cx + dirX * tickOuter,
+            cy + dirY * tickOuter,
+            paint,
+        )
+        val pinDistance = radius + stroke / 2f + pinGap + pinRadius
+        val pinX = cx + dirX * pinDistance
+        val pinY = cy + dirY * pinDistance
+        paint.style = Paint.Style.FILL
+        paint.color = colors.ink.toArgb()
+        canvas.drawCircle(pinX, pinY, pinRadius + pinOutline, paint)
+        paint.color = colors.yellow.toArgb()
+        canvas.drawCircle(pinX, pinY, pinRadius, paint)
         return bitmap
     }
-
-    private const val TrackDay = 0xFFE9DFC8.toInt()
-    private const val TrackNight = 0xFF2F3442.toInt()
-    private const val GreenDay = 0xFF2E9E5B.toInt()
-    private const val GreenNight = 0xFF4CCB84.toInt()
-    private const val AmberDay = 0xFFF2A93B.toInt()
-    private const val AmberNight = 0xFFFFC048.toInt()
-    private const val RedDay = 0xFFF0564F.toInt()
-    private const val RedNight = 0xFFFF7269.toInt()
 }
 
 /** Ring gauge bitmap with a real Glance [Text] percentage overlaid in the centre. */
 @Composable
 internal fun WidgetGauge(
     fraction: Float,
+    targetFraction: Float,
     percentText: String,
     description: String,
     level: AttendanceLevel,
     modifier: GlanceModifier = GlanceModifier,
-    size: Dp = 60.dp,
+    size: Dp = 74.dp,
 ) {
     val context = LocalContext.current
     val density = context.resources.displayMetrics.density
     val dark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
         Configuration.UI_MODE_NIGHT_YES
     val sizePx = (size.value * density).roundToInt().coerceAtLeast(48)
-    val bitmap = remember(fraction, level, dark, sizePx) {
-        WidgetGaugeRenderer.render(fraction, level, dark, sizePx)
+    val bitmap = remember(fraction, targetFraction, level, dark, sizePx) {
+        WidgetGaugeRenderer.render(fraction, targetFraction, level, dark, sizePx)
+    }
+    val percentSize = when {
+        percentText.length <= 3 -> 16.sp
+        percentText.length <= 5 -> 14.sp
+        else -> 12.sp
     }
     Box(
         modifier = modifier.size(size),
@@ -117,15 +185,16 @@ internal fun WidgetGauge(
         Text(
             text = percentText,
             style = TextStyle(
-                color = ColorProvider(day = InkDay, night = InkNight),
-                fontSize = 13.sp,
+                color = ColorProvider(
+                    day = LightAttBotColors.ink,
+                    night = DarkAttBotColors.ink,
+                ),
+                fontSize = percentSize,
                 fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily("casual"),
                 textAlign = TextAlign.Center,
             ),
             maxLines = 1,
         )
     }
 }
-
-private val InkDay = androidx.compose.ui.graphics.Color(0xFF1E2430)
-private val InkNight = androidx.compose.ui.graphics.Color(0xFFF4ECDC)

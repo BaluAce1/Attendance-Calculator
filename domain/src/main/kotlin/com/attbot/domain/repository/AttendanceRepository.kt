@@ -28,6 +28,9 @@ interface AttendanceRepository {
 
     suspend fun getRecord(semesterId: Long, date: LocalDate): AttendanceRecord?
 
+    /** Every stored record of the semester (used by backups and semester edits). */
+    suspend fun getRecords(semesterId: Long): List<AttendanceRecord>
+
     /** Inserts or replaces the record for `(record.semesterId, record.date)`. */
     suspend fun saveRecord(record: AttendanceRecord)
 

@@ -5,10 +5,16 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.attbot.core.designsystem.theme.AttBotTheme
+import com.attbot.domain.model.ThemeMode
+import com.attbot.domain.model.UserSettings
+import com.attbot.domain.repository.SettingsRepository
 import com.attbot.ui.AttBotApp
 import com.attbot.widget.WidgetUpdater
 import dagger.hilt.android.AndroidEntryPoint
@@ -21,6 +27,7 @@ import kotlinx.coroutines.launch
  * - Installs the branded splash screen (paper background, original ring-gauge sticker) and
  *   hands off to `Theme.AttBot` via `postSplashScreenTheme`.
  * - Draws edge-to-edge; the Compose tree handles system-bar insets itself.
+ * - Observes [SettingsRepository] for the user's System / Light / Dark theme override.
  * - No blocking work happens here; onResume refreshes any placed home-screen widget from the
  *   current Room data (best effort, off the main thread).
  * - A widget pencil tap starts this activity with [ACTION_OPEN_TODAY_EDIT], which asks the
@@ -32,6 +39,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var widgetUpdater: WidgetUpdater
 
+    @Inject
+    lateinit var settingsRepository: SettingsRepository
+
     private val openTodayEditRequest = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,7 +50,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         consumeOpenTodayEditIntent(intent)
         setContent {
-            AttBotTheme {
+            val settings by settingsRepository.settings.collectAsStateWithLifecycle(
+                initialValue = UserSettings(),
+            )
+            val darkTheme = when (settings.themeMode) {
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+            }
+            AttBotTheme(darkTheme = darkTheme) {
                 AttBotApp(
                     openTodayEditRequest = openTodayEditRequest.value,
                     onOpenTodayEditConsumed = { openTodayEditRequest.value = false },

@@ -1,6 +1,14 @@
 package com.attbot.ui.settings
 
+import android.net.Uri
+import com.attbot.backup.BackupCodec
+import com.attbot.backup.BackupFile
+import com.attbot.backup.BackupReadResult
+import com.attbot.backup.toBackup
+import com.attbot.domain.model.AttendanceRecord
+import com.attbot.domain.model.AttendanceStatus
 import com.attbot.domain.model.Semester
+import com.attbot.domain.model.ThemeMode
 import com.attbot.domain.model.TrackingMode
 import com.attbot.reminders.ReminderKind
 import com.attbot.testing.FixedTimeProvider
@@ -297,5 +305,158 @@ class SettingsViewModelTest {
         assertEquals(1, graph.widgetPinManager.requestCount)
         val state = vm.awaitState { it.widgetPinSupported }
         assertEquals("Add widget", state.widgetButtonLabel)
+    }
+
+    @Test
+    fun `theme mode persists without triggering reminder resync`() = runBlocking {
+        createSemester()
+        val vm = graph.settingsViewModel()
+        vm.awaitState { it.subtitle == "AttBot · Semester 5" }
+        awaitSync { it.size == 1 }
+        graph.reminderScheduler.clear()
+
+        vm.setThemeMode(ThemeMode.DARK)
+        val dark = vm.awaitState { it.themeMode == ThemeMode.DARK }
+        assertTrue(dark.themeOptions.single { it.mode == ThemeMode.DARK }.selected)
+        assertEquals(ThemeMode.DARK, graph.settingsRepository.current.themeMode)
+        assertTrue(graph.reminderScheduler.syncCalls.isEmpty())
+    }
+
+    @Test
+    fun `editing semester base totals updates db and clears already included when conducted is zero`() = runBlocking {
+        val semId = runBlocking {
+            graph.semesterRepository.createActiveSemester(
+                Semester(
+                    id = 0,
+                    name = "Semester 5",
+                    startDate = LocalDate.of(2026, 1, 5),
+                    endDate = LocalDate.of(2026, 1, 31),
+                    isActive = true,
+                    trackingMode = TrackingMode.DAY_WISE,
+                    periodsPerDayDefault = 1,
+                    usesWeeklyTimetable = false,
+                    targetPercentage = 75.0,
+                    workingDays = SettingsStateFactory.DEFAULT_WORKING_DAYS,
+                    createdAt = now,
+                    openingAttendedPeriods = 4,
+                    openingConductedPeriods = 6,
+                ),
+            )
+        }
+        graph.attendanceRepository.saveRecord(
+            AttendanceRecord.alreadyIncluded(semId, LocalDate.of(2026, 1, 6), now),
+        )
+        val vm = graph.settingsViewModel()
+        vm.awaitState { it.subtitle == "AttBot · Semester 5" }
+        awaitSync { it.size == 1 }
+        graph.reminderScheduler.clear()
+        val widgetsBefore = graph.widgetUpdater.updateCount
+
+        vm.openSemesterEditor()
+        val opened = vm.awaitState { it.semesterEditor != null }.semesterEditor!!
+        assertEquals("4", opened.attended)
+        assertEquals("6", opened.conducted)
+
+        vm.onSemesterEditorEvent(SemesterEditorEvent.NameChanged("Spring 2026"))
+        vm.onSemesterEditorEvent(SemesterEditorEvent.AttendedChanged("0"))
+        vm.onSemesterEditorEvent(SemesterEditorEvent.ConductedChanged("0"))
+        val warned = vm.awaitState { it.semesterEditor?.conducted == "0" }.semesterEditor!!
+        assertTrue(warned.warnings.any { it.contains("Already included") })
+
+        vm.onSemesterEditorEvent(SemesterEditorEvent.Save)
+        val saved = vm.awaitState { it.semesterEditor == null && it.semesterMessage != null }
+        assertTrue(saved.semesterMessage!!.contains("Cleared 1 \"Already included\" mark"))
+        assertEquals("Spring 2026", graph.semesterRepository.getActiveSemester()?.name)
+        assertEquals(0, graph.semesterRepository.getActiveSemester()?.openingConductedPeriods)
+        assertTrue(graph.attendanceRepository.getRecords(semId).none { it.status == AttendanceStatus.ALREADY_INCLUDED })
+        assertTrue(graph.widgetUpdater.updateCount > widgetsBefore)
+        awaitSync { it.isNotEmpty() }
+    }
+
+    @Test
+    fun `create switch and delete semester flows enforce guards and keep active semester consistent`() = runBlocking {
+        val sem1Id = createSemester()
+        val vm = graph.settingsViewModel()
+        vm.awaitState { it.semesters.size == 1 }
+
+        // Guard: refuse deleting the last remaining semester.
+        vm.requestDeleteSemester(sem1Id)
+        val refused = vm.awaitState { it.semesterMessageIsError }
+        assertEquals("You need at least one semester.", refused.semesterMessage)
+        assertNull(refused.pendingDeleteSemester)
+
+        // Create a second semester (becomes active).
+        vm.openNewSemesterEditor()
+        vm.awaitState { it.semesterEditor?.mode == SemesterEditorMode.CREATE }
+        vm.onSemesterEditorEvent(SemesterEditorEvent.NameChanged("Semester 6"))
+        vm.onSemesterEditorEvent(SemesterEditorEvent.Save)
+        val created = vm.awaitState { it.semesters.size == 2 && it.semesterEditor == null }
+        val sem2Id = graph.semesterRepository.getActiveSemester()!!.id
+        assertEquals("Semester 6", graph.semesterRepository.getActiveSemester()?.name)
+        assertEquals(sem2Id, graph.settingsRepository.current.activeSemesterId)
+        assertTrue(created.semesters.all { it.canDelete })
+
+        // Switch back to Semester 5.
+        vm.activateSemester(sem1Id)
+        vm.awaitState { it.semesterTitle == "Semester 5" }
+        assertEquals(sem1Id, graph.settingsRepository.current.activeSemesterId)
+
+        // Delete the currently active semester -> Semester 6 becomes active automatically.
+        vm.requestDeleteSemester(sem1Id)
+        val confirm = vm.awaitState { it.pendingDeleteSemester?.semesterId == sem1Id }
+        assertNotNull(confirm.pendingDeleteSemester)
+        vm.confirmDeleteSemester()
+        vm.awaitState { it.semesters.size == 1 && it.semesterTitle == "Semester 6" }
+        assertEquals(sem2Id, graph.settingsRepository.current.activeSemesterId)
+        assertEquals(sem2Id, graph.semesterRepository.getActiveSemester()?.id)
+    }
+
+    @Test
+    fun `backup export prepare restore and error flows delegate to BackupController`() = runBlocking {
+        val semId = createSemester()
+        val sem = graph.semesterRepository.getSemester(semId)!!
+        val fakeBackup = BackupFile(
+            schemaVersion = BackupCodec.CURRENT_SCHEMA_VERSION,
+            appVersion = "0.1.0",
+            exportedAt = now.toString(),
+            semesters = listOf(sem.toBackup()),
+            records = emptyList(),
+            timetables = emptyList(),
+            holidays = emptyList(),
+            settings = graph.settingsRepository.current.toBackup(),
+        )
+        val vm = graph.settingsViewModel()
+        vm.awaitState { it.subtitle == "AttBot · Semester 5" }
+
+        val exportUri = Uri.parse("content://test/export.json")
+        vm.exportBackup(exportUri)
+        val exported = vm.awaitState { it.backupMessage == "Backup exported." }
+        assertFalse(exported.backupMessageIsError)
+        assertEquals(listOf(exportUri), graph.backupController.exportedUris)
+
+        // Invalid read shows readable error.
+        val importUri = Uri.parse("content://test/attbot-backup-2026-01-12.json")
+        graph.backupController.readResult = BackupReadResult.Failure("This file isn't an AttBot backup.")
+        vm.prepareRestore(importUri)
+        val failed = vm.awaitState { it.backupMessageIsError }
+        assertEquals("This file isn't an AttBot backup.", failed.backupMessage)
+        assertNull(failed.restorePreview)
+
+        // Valid read shows preview; dismiss clears it without restoring.
+        graph.backupController.readResult = BackupReadResult.Success(fakeBackup)
+        vm.prepareRestore(importUri)
+        val previewed = vm.awaitState { it.restorePreview != null }
+        assertEquals("1 semester, 0 records, 0 holidays", previewed.restorePreview!!.summaryText)
+        vm.dismissRestore()
+        vm.awaitState { it.restorePreview == null }
+        assertTrue(graph.backupController.restoredFiles.isEmpty())
+
+        // Valid read + confirm calls restore.
+        vm.prepareRestore(importUri)
+        vm.awaitState { it.restorePreview != null }
+        vm.confirmRestore()
+        val restored = vm.awaitState { it.backupMessage == "Backup restored." }
+        assertFalse(restored.backupMessageIsError)
+        assertEquals(1, graph.backupController.restoredFiles.size)
     }
 }

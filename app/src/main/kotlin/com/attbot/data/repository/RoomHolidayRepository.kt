@@ -51,6 +51,8 @@ class RoomHolidayRepository @Inject constructor(
 
     override suspend fun getHoliday(id: String): Holiday? = dao.getById(id)?.toDomain()
 
+    override suspend fun getAllHolidays(): List<Holiday> = dao.getAll().map { it.toDomain() }
+
     override suspend fun upsertHoliday(holiday: Holiday) {
         db.withTransaction {
             dao.upsert(holiday.toEntity())

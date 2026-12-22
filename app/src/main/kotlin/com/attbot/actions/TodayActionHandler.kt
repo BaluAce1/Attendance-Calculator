@@ -1,5 +1,6 @@
 package com.attbot.actions
 
+import android.util.Log
 import com.attbot.widget.WidgetUpdater
 import java.time.LocalDate
 import javax.inject.Inject
@@ -18,6 +19,13 @@ class TodayActionHandler @Inject constructor(
     suspend fun mark(kind: TodayMarkKind, semesterId: Long, dateEpochDay: Long): MarkOutcome {
         val outcome = todayMarkService.mark(kind, semesterId, LocalDate.ofEpochDay(dateEpochDay))
         runCatching { widgetUpdater.updateAll() }
+            .onFailure { error ->
+                Log.w(TAG, "Widget refresh failed after $kind quick action", error)
+            }
         return outcome
+    }
+
+    private companion object {
+        const val TAG = "TodayActionHandler"
     }
 }
