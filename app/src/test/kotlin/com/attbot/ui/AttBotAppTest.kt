@@ -384,6 +384,43 @@ class AttBotAppTest {
     }
 
     @Test
+    fun tappingHomeWhileOnHomeScrollsBackToTop() {
+        seedSemester()
+        setApp()
+        waitForText("Present")
+        // Scroll deep into Home, then tap the Home tab: it should return to the hero card
+        // instead of being swallowed as an already-selected no-op.
+        composeRule.onNodeWithText("Classes left").performScrollTo().assertIsDisplayed()
+        composeRule.onNode(hasText("Home") and isSelectable()).performClick()
+        composeRule.waitUntil(timeoutMillis = 8_000) {
+            runCatching {
+                composeRule.onNodeWithText("Semester 5").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+        composeRule.onNode(hasText("Home") and isSelectable()).assertIsSelected()
+    }
+
+    @Test
+    fun homeTabFromHolidaysReturnsHome() {
+        seedSemester()
+        setApp()
+        waitForText("Present")
+        composeRule.onNode(hasText("Calendar") and isSelectable()).performClick()
+        waitForText("January 2026")
+        composeRule.onNodeWithText("Holidays").performClick()
+        waitForText("Add custom holiday")
+
+        composeRule.onNode(hasText("Home") and isSelectable()).performClick()
+        composeRule.waitForIdle()
+        waitForText("Semester 5")
+        composeRule.onNode(hasText("Home") and isSelectable()).assertIsSelected()
+        // The deep Holidays stack must be gone, not merely covered during a transition.
+        composeRule.onNodeWithText("Add custom holiday").assertDoesNotExist()
+        composeRule.onNodeWithText("Holidays").assertDoesNotExist()
+    }
+
+    @Test
     fun navigationShellWorksInDarkTheme() {
         seedSemester()
         setApp(darkTheme = true)

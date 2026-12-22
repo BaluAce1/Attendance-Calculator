@@ -34,10 +34,10 @@ enum class RobotMood(val label: String) {
     /** 90% and above. */
     BEACH("chilling at the beach"),
 
-    /** 80%–89.99%. */
+    /** 75%–89.99% (75% is the usual college pass mark, so confident starts there). */
     CONFIDENT("confident"),
 
-    /** 70%–79.99%. */
+    /** 70%–74.99%: just short of the finish line. */
     ALMOST("almost there"),
 
     /** 60%–69.99%. */
@@ -46,8 +46,11 @@ enum class RobotMood(val label: String) {
     /** 40%–59.99%. */
     SCARED("scared"),
 
-    /** Below 40%. */
+    /** 20%–39.99%. */
     SPOOKY("spooky"),
+
+    /** Below 20%: attendance is in the grave. */
+    GRAVE("resting in peace"),
 }
 
 /** Pure band mapping for the robot mascot. Non-finite or missing data stays [RobotMood.UNKNOWN]. */
@@ -55,11 +58,12 @@ fun robotMoodFor(percent: Double, hasData: Boolean): RobotMood {
     if (!hasData || !percent.isFinite()) return RobotMood.UNKNOWN
     return when {
         percent >= 90.0 -> RobotMood.BEACH
-        percent >= 80.0 -> RobotMood.CONFIDENT
+        percent >= 75.0 -> RobotMood.CONFIDENT
         percent >= 70.0 -> RobotMood.ALMOST
         percent >= 60.0 -> RobotMood.NERVOUS
         percent >= 40.0 -> RobotMood.SCARED
-        else -> RobotMood.SPOOKY
+        percent >= 20.0 -> RobotMood.SPOOKY
+        else -> RobotMood.GRAVE
     }
 }
 

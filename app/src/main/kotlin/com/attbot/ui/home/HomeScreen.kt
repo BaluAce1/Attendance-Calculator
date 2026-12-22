@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -65,6 +66,8 @@ fun HomeRoute(
     viewModel: HomeViewModel,
     modifier: Modifier = Modifier,
     onOpenCalendar: () -> Unit = {},
+    /** Incremented when the Home tab is tapped while already on Home: scroll back to the top. */
+    scrollTopRequest: Int = 0,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val editState by viewModel.editState.collectAsStateWithLifecycle()
@@ -82,6 +85,7 @@ fun HomeRoute(
         HomeScreen(
             state = current,
             modifier = modifier,
+            scrollTopRequest = scrollTopRequest,
             onOpenCalendar = onOpenCalendar,
             onMarkPresent = viewModel::markTodayPresent,
             onMarkAbsent = viewModel::markTodayAbsent,
@@ -121,6 +125,7 @@ fun HomeRoute(
 fun HomeScreen(
     state: HomeUiState,
     modifier: Modifier = Modifier,
+    scrollTopRequest: Int = 0,
     onOpenCalendar: () -> Unit = {},
     onMarkPresent: () -> Unit = {},
     onMarkAbsent: () -> Unit = {},
@@ -131,10 +136,14 @@ fun HomeScreen(
 ) {
     val colors = AttBotTheme.colors
     val type = AttBotType.current
+    val scrollState = rememberScrollState()
+    LaunchedEffect(scrollTopRequest) {
+        if (scrollTopRequest > 0) scrollState.animateScrollTo(0)
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 18.dp)
             .padding(bottom = 20.dp),
     ) {

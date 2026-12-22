@@ -24,7 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -144,6 +146,9 @@ private fun MainShell(
             currentDestination?.hierarchy?.any { it.hasRoute(tab.route::class) } == true
         } ?: AttBotTab.HOME
     }
+    // Bumped when the Home tab is tapped while already on Home so Home scrolls back to the top
+    // instead of the tap looking dead. Held here because the bottom bar and NavHost are siblings.
+    var homeScrollTopRequest by remember { mutableIntStateOf(0) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Box(
@@ -164,6 +169,7 @@ private fun MainShell(
                 composable<HomeDestination> {
                     HomeRoute(
                         viewModel = homeViewModel,
+                        scrollTopRequest = homeScrollTopRequest,
                         onOpenCalendar = {
                             navController.navigate(CalendarRoute) { launchSingleTop = true }
                         },
@@ -190,10 +196,39 @@ private fun MainShell(
         AttBotBottomBar(
             selectedTab = selectedTab,
             onTabSelected = { tab ->
-                if (inHolidays && tab == AttBotTab.CALENDAR) {
-                    navController.popBackStack()
-                } else if (tab != selectedTab) {
-                    navController.navigate(tab.route) {
+                // Decide from the live destination at tap time, not the composed `selectedTab`:
+                // that state lags one navigation behind during/after transitions (and defaults
+                // to HOME while the entry is null), which made taps — Home especially — get
+                // swallowed as already-selected no-ops when they should have navigated.
+                val tapDestination = navController.currentBackStackEntry?.destination
+                val tapInHolidays = tapDestination?.hierarchy?.any {
+                    it.hasRoute(HolidaysRoute::class)
+                } == true
+                val tapOnTab = tapDestination?.hierarchy?.any {
+                    it.hasRoute(tab.route::class)
+                } == true
+                when {
+                    tapInHolidays && tab == AttBotTab.CALENDAR ->
+                        navController.popBackStack()
+
+                    // Already home: scroll back to the top so the tap visibly does something.
+                    tapOnTab && tab == AttBotTab.HOME -> homeScrollTopRequest++
+
+                    tapOnTab -> Unit
+
+                    // Home is the start destination: pop straight back to it instead of
+                    // navigate()ing to it with popUpTo(saveState) + restoreState. From a deep
+                    // stack such as [Home, Calendar, Holidays] that combination can restore the
+                    // branch it just saved in the same call, landing right back on Holidays and
+                    // making the Home tab look dead on device (Robolectric's instant transitions
+                    // mask it). A pop to the start destination has no restore step to race with.
+                    tab == AttBotTab.HOME -> navController.popBackStack(
+                        navController.graph.findStartDestination().id,
+                        false,
+                        true,
+                    )
+
+                    else -> navController.navigate(tab.route) {
                         // Keep one copy of each tab on the back stack, remember each tab's
                         // scroll position, and keep Home as the root of the back stack.
                         popUpTo(navController.graph.findStartDestination().id) {
